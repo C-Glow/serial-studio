@@ -1,0 +1,2520 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>Serial Studio · 串口助手</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2335d39a'/%3E%3Cpath d='M7 11l7 5-7 5M17 21h8' stroke='%230a0d13' stroke-width='2.6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="styles.css?v=20261129">
+<script>
+// 内联脚本不受 file:// 的模块限制:协议不对或主脚本没跑起来时,先把原因说清楚。
+(function () {
+  if (location.protocol === 'file:') {
+    document.documentElement.dataset.blocked = 'file';
+  }
+  window.addEventListener('load', function () {
+    // 首次冷启动时杀软扫描、磁盘较慢都可能让模块加载超过 3 秒,留足余量再判定失败
+    setTimeout(function () {
+      if (!document.documentElement.dataset.appReady) {
+        document.documentElement.dataset.blocked = location.protocol === 'file:' ? 'file' : 'script';
+      }
+    }, 6000);
+  });
+})();
+</script>
+</head>
+<body>
+
+<div class="blocked-notice">
+  <div class="blocked-inner">
+    <strong>页面没有正常运行</strong>
+    <p class="for-file">
+      当前是用 <code>file://</code> 直接打开本页,浏览器会拦截模块脚本和串口权限 —— 所以端口列表永远是空的。
+      请回到文件夹 <code>Serial Studio</code>,双击 <code>启动.bat</code>(或在此目录执行 <code>python serve.py</code>),
+      再用 <code>http://127.0.0.1:8787</code> 打开。
+    </p>
+    <p class="for-script">
+      页面脚本没有加载成功,端口与发送功能都不会工作。请确认是通过 <code>启动.bat</code> 打开的,
+      并按 <code>F12</code> 查看控制台第一条报错。
+    </p>
+  </div>
+</div>
+
+<svg class="sprite" aria-hidden="true">
+  <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 2v6M15 2v6M6 8h12v3a6 6 0 0 1-6 6 6 6 0 0 1-6-6V8ZM12 17v5"/></symbol>
+  <symbol id="i-unplug" viewBox="0 0 24 24"><path d="M9 2v6M15 2v6M6 8h12v3a6 6 0 0 1-6 6 6 6 0 0 1-6-6V8ZM12 17v4M3 3l18 18"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4 20-7Z"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 15H6L5 6M10 11v6M14 11v6"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M7 4h3v16H7zM14 4h3v16h-3z"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></symbol>
+  <symbol id="i-palette" viewBox="0 0 24 24"><path d="M12 21a9 9 0 1 1 9-9c0 2-1.7 3.4-3.6 3.4h-1.8a2 2 0 0 0-1.5 3.3c.5.7.1 1.8-.9 2.2-.4.1-.8 0-1.2.1Z"/><circle cx="7.8" cy="11.2" r="1.1"/><circle cx="10.2" cy="7.6" r="1.1"/><circle cx="14.6" cy="7.8" r="1.1"/></symbol>
+  <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.2 9a2.9 2.9 0 1 1 3.9 2.7c-.7.3-1.1 1-1.1 1.8v.3"/><path d="M12 17.2h.01"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 2v6h-6M3 22v-6h6"/><path d="M20.5 9A9 9 0 0 0 6 5.3L3 8M3.5 15A9 9 0 0 0 18 18.7l3-2.7"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2 4 14h6l-1 8 10-12h-6l1-8Z"/></symbol>
+  <symbol id="i-loop" viewBox="0 0 24 24"><path d="M17 1l4 4-4 4M3 11V9a4 4 0 0 1 4-4h14M7 23l-4-4 4-4M21 13v2a4 4 0 0 1-4 4H3"/></symbol>
+  <symbol id="i-terminal" viewBox="0 0 24 24"><path d="M4 17l6-5-6-5M12 19h8"/></symbol>
+  <symbol id="i-chip" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+  <symbol id="i-arrow-down" viewBox="0 0 24 24"><path d="M12 5v14M19 12l-7 7-7-7"/></symbol>
+  <symbol id="i-usb" viewBox="0 0 24 24"><path d="M12 20V6M12 6l-3 3M12 6l3 3M9 12H6a2 2 0 0 0-2 2v1M15 14h2a2 2 0 0 1 2 2v1"/><circle cx="12" cy="4" r="1.6"/></symbol>
+</svg>
+
+<div class="app">
+
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo"><svg class="icon" viewBox="0 0 24 24"><use href="#i-terminal"/></svg></div>
+      <div class="brand-text">
+        <strong>Serial Studio</strong>
+        <span>现代串口调试工作台</span>
+      </div>
+    </div>
+
+    <div class="status-cluster">
+      <div class="pill" id="port-pill" data-state="idle">
+        <span class="dot"></span>
+        <span id="port-label">未连接</span>
+      </div>
+      <div class="pill ghost" id="flow-pill">115200 · 8-N-1</div>
+    </div>
+
+    <div class="spacer"></div>
+
+    <div class="top-actions">
+      <div class="appearance-wrap">
+        <button class="icon-btn" id="btn-appearance" title="外观:主题与显示大小" aria-label="外观设置" aria-haspopup="dialog" aria-expanded="false" aria-controls="appearance-pop">
+          <svg class="icon" viewBox="0 0 24 24"><use href="#i-palette"/></svg>
+        </button>
+        <div class="appearance-pop hidden" id="appearance-pop" role="dialog" aria-label="主题与显示大小">
+          <div class="pop-section">
+            <div class="pop-title"><span>主题</span><span class="pop-sub">6 套配色</span></div>
+            <div class="theme-grid" id="theme-grid"></div>
+          </div>
+          <div class="pop-section">
+            <div class="pop-title"><span>显示大小</span><span class="pop-value" id="scale-value">100%</span></div>
+            <input type="range" id="scale-range" min="80" max="200" step="5" value="100" aria-label="显示大小比例" aria-valuetext="100%">
+            <div class="scale-presets" id="scale-presets" role="group" aria-label="常用显示比例">
+              <button type="button" data-scale="100" aria-pressed="false">100%</button>
+              <button type="button" data-scale="110" aria-pressed="false">110%</button>
+              <button type="button" data-scale="125" aria-pressed="false">125%</button>
+              <button type="button" data-scale="150" aria-pressed="false">150%</button>
+              <button type="button" data-scale="175" aria-pressed="false">175%</button>
+            </div>
+            <p class="pop-hint">拖动滑块或点选预设,界面立即缩放并自动记住。2K / 4K 屏幕建议 125% – 175%。</p>
+          </div>
+        </div>
+      </div>
+      <button class="icon-btn" id="btn-help" title="快捷键与说明" aria-label="快捷键与说明">
+        <svg class="icon" viewBox="0 0 24 24"><use href="#i-help"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <div class="layout">
+
+    <aside class="sidebar" id="sidebar">
+      <section class="card">
+        <div class="card-head">
+          <h2>连接</h2>
+          <span class="badge" id="conn-badge">未连接</span>
+        </div>
+
+        <div class="field">
+          <label for="port-select">端口</label>
+          <div class="row">
+            <select id="port-select" class="grow">
+              <option value="new">点此选择设备…</option>
+            </select>
+            <button class="icon-btn square" id="btn-refresh-ports" title="刷新已授权端口">
+              <svg class="icon" viewBox="0 0 24 24"><use href="#i-refresh"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="baud">波特率</label>
+          <input id="baud" list="baud-list" value="115200" inputmode="numeric" autocomplete="off">
+          <datalist id="baud-list">
+            <option value="1200"></option><option value="2400"></option><option value="4800"></option>
+            <option value="9600"></option><option value="19200"></option><option value="38400"></option>
+            <option value="57600"></option><option value="115200"></option><option value="230400"></option>
+            <option value="460800"></option><option value="921600"></option><option value="1500000"></option>
+            <option value="2000000"></option>
+          </datalist>
+        </div>
+
+        <div class="grid-3">
+          <div class="field">
+            <label for="data-bits">数据位</label>
+            <select id="data-bits">
+              <option value="7">7</option>
+              <option value="8" selected>8</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="parity">校验</label>
+            <select id="parity">
+              <option value="none" selected>None</option>
+              <option value="even">Even</option>
+              <option value="odd">Odd</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="stop-bits">停止位</label>
+            <select id="stop-bits">
+              <option value="1" selected>1</option>
+              <option value="2">2</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="flow">流控</label>
+          <select id="flow">
+            <option value="none" selected>无</option>
+            <option value="hardware">硬件 (RTS/CTS)</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label>控制线</label>
+          <div class="signal-row">
+            <label class="toggle"><input type="checkbox" id="dtr" disabled><span class="track"></span><span class="txt">DTR</span></label>
+            <label class="toggle"><input type="checkbox" id="rts" disabled><span class="track"></span><span class="txt">RTS</span></label>
+          </div>
+        </div>
+
+        <button class="btn primary wide" id="btn-connect">
+          <svg class="icon" viewBox="0 0 24 24"><use href="#i-plug"/></svg>
+          <span id="btn-connect-text">连接串口</span>
+        </button>
+        <p class="hint" id="conn-hint">点「连接串口」,在系统弹框里选择设备。</p>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>流量</h2>
+          <span class="badge subtle" id="rate-badge">0 B/s</span>
+        </div>
+        <div class="metrics">
+          <div class="metric">
+            <span class="metric-k">接收</span>
+            <span class="metric-v" id="m-rx">0 B</span>
+          </div>
+          <div class="metric">
+            <span class="metric-k">发送</span>
+            <span class="metric-v" id="m-tx">0 B</span>
+          </div>
+          <div class="metric">
+            <span class="metric-k">帧数</span>
+            <span class="metric-v" id="m-frames">0</span>
+          </div>
+          <div class="metric">
+            <span class="metric-k">运行</span>
+            <span class="metric-v" id="m-uptime">00:00</span>
+          </div>
+        </div>
+        <canvas id="rate-chart" height="72"></canvas>
+      </section>
+
+      <section class="card demo-card">
+        <div class="card-head">
+          <h2>模拟设备</h2>
+          <svg class="icon dim" viewBox="0 0 24 24"><use href="#i-chip"/></svg>
+        </div>
+        <p class="hint">没有硬件时,启动内置模拟器体验完整收发流程。</p>
+        <button class="btn ghost wide" id="btn-mock">
+          <svg class="icon" viewBox="0 0 24 24"><use href="#i-play"/></svg>
+          <span id="btn-mock-text">启动模拟设备</span>
+        </button>
+      </section>
+    </aside>
+
+    <main class="workspace">
+
+      <div class="log-head">
+        <div class="seg" id="view-mode" role="group" aria-label="显示格式">
+          <button data-mode="hex" class="active">HEX</button>
+          <button data-mode="ascii">ASCII</button>
+        </div>
+
+        <div class="search-box">
+          <svg class="icon" viewBox="0 0 24 24"><use href="#i-search"/></svg>
+          <input id="search" type="search" placeholder="过滤日志…" autocomplete="off" spellcheck="false">
+          <span class="count" id="search-count"></span>
+        </div>
+
+        <div class="spacer"></div>
+
+        <button class="chip active" id="btn-ts" title="显示时间戳">时间戳</button>
+        <button class="chip" id="btn-pause" title="暂停刷新 (Ctrl+P)">
+          <svg class="icon" viewBox="0 0 24 24"><use href="#i-pause"/></svg><span>暂停</span>
+        </button>
+        <button class="chip" id="btn-clear" title="清空 (Ctrl+K)">
+          <svg class="icon" viewBox="0 0 24 24"><use href="#i-trash"/></svg><span>清空</span>
+        </button>
+        <button class="chip" id="btn-export" title="导出日志">
+          <svg class="icon" viewBox="0 0 24 24"><use href="#i-download"/></svg><span>导出</span>
+        </button>
+      </div>
+
+      <div class="log-body" id="log-body">
+        <div class="log" id="log" data-mode="hex"></div>
+
+        <div class="log-empty" id="log-empty">
+          <div class="empty-inner">
+            <div class="empty-icon"><svg class="icon" viewBox="0 0 24 24"><use href="#i-usb"/></svg></div>
+            <h3>等待设备数据</h3>
+            <p>连接真实串口,或点击左侧「启动模拟设备」查看实时收发效果。</p>
+            <div class="empty-keys">
+              <span><kbd>Ctrl</kbd> + <kbd>Enter</kbd> 发送</span>
+              <span><kbd>Ctrl</kbd> + <kbd>K</kbd> 清空</span>
+            </div>
+          </div>
+        </div>
+
+        <button class="jump-bottom hidden" id="jump-bottom">
+          <svg class="icon" viewBox="0 0 24 24"><use href="#i-arrow-down"/></svg>
+          <span>最新</span>
+        </button>
+      </div>
+
+      <div class="composer">
+        <div class="composer-head">
+          <div class="tabs" id="composer-tabs">
+            <button class="tab active" data-tab="send">发送</button>
+            <button class="tab" data-tab="quick">快捷指令</button>
+          </div>
+
+          <div class="spacer"></div>
+
+          <div class="mini-field">
+            <label for="eol">行尾</label>
+            <select id="eol">
+              <option value="">无</option>
+              <option value="&#10;">LF</option>
+              <option value="&#13;&#10;" selected>CRLF</option>
+              <option value="&#13;">CR</option>
+            </select>
+          </div>
+
+          <label class="check" title="按间隔重复发送">
+            <input type="checkbox" id="repeat">
+            <span>循环</span>
+          </label>
+          <div class="mini-field">
+            <input type="number" id="repeat-ms" value="1000" min="10" step="10" aria-label="循环间隔">
+            <span>ms</span>
+          </div>
+        </div>
+
+        <div class="panel" data-panel="send">
+          <div class="editor-row">
+            <div class="seg small" id="send-mode">
+              <button data-send-mode="ascii" class="active">ASCII</button>
+              <button data-send-mode="hex">HEX</button>
+            </div>
+            <textarea id="input" rows="1" placeholder="输入要发送的内容,Enter 换行,Ctrl/⌘ + Enter 发送" spellcheck="false"></textarea>
+            <button class="btn primary send-btn" id="btn-send">
+              <svg class="icon" viewBox="0 0 24 24"><use href="#i-send"/></svg>
+              <span>发送</span>
+            </button>
+          </div>
+          <div class="send-meta">
+            <span id="input-info">0 B</span>
+            <span class="sep">·</span>
+            <span id="send-state">就绪</span>
+            <span class="spacer"></span>
+            <label class="meta-field">校验
+              <select id="send-checksum">
+                <option value="none" selected>无</option>
+                <option value="crc16">CRC16</option>
+                <option value="sum8">SUM8</option>
+                <option value="xor8">XOR8</option>
+              </select>
+            </label>
+            <span class="kbd-hint"><kbd>↑</kbd><kbd>↓</kbd> 历史</span>
+          </div>
+        </div>
+
+        <div class="panel hidden" data-panel="quick">
+          <div class="quick-list" id="quick-list"></div>
+          <div class="quick-add">
+            <input id="quick-name" placeholder="名称" class="quick-name" maxlength="16">
+            <input id="quick-body" placeholder="内容(HEX 需与格式匹配)" class="quick-body">
+            <select id="quick-mode" class="quick-mode">
+              <option value="ascii">ASCII</option>
+              <option value="hex">HEX</option>
+            </select>
+            <button class="btn ghost" id="btn-quick-add">
+              <svg class="icon" viewBox="0 0 24 24"><use href="#i-plus"/></svg><span>添加</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <footer class="statusbar">
+        <span id="sb-port">串口:未连接</span>
+        <span class="sep">|</span>
+        <span id="sb-cfg">115200 8-N-1</span>
+        <span class="sep">|</span>
+        <span id="sb-msg">就绪</span>
+        <span class="spacer"></span>
+        <span class="sb-hint">Web Serial · <span id="sb-ua">Chromium</span></span>
+      </footer>
+    </main>
+  </div>
+</div>
+
+<div class="modal hidden" id="help-modal" role="dialog" aria-modal="true" aria-label="使用说明">
+  <div class="modal-card">
+    <div class="modal-head">
+      <h2>使用说明</h2>
+      <button class="icon-btn" id="btn-help-close" aria-label="关闭">
+        <svg class="icon" viewBox="0 0 24 24"><use href="#i-close"/></svg>
+      </button>
+    </div>
+    <div class="modal-body">
+      <h3>连接硬件</h3>
+      <ol>
+        <li>使用 Chrome / Edge(桌面版),通过 <code>http://127.0.0.1</code> 或 HTTPS 打开本页。</li>
+        <li>在「端口」中选择设备后点击「连接串口」;首次会弹出系统选择框。</li>
+        <li>拔出设备会自动断开,重新接入后刷新端口列表即可再次连接。</li>
+      </ol>
+      <h3>快捷键</h3>
+      <ul class="kbd-list">
+        <li><kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>Enter</kbd><span>发送当前输入</span></li>
+        <li><kbd>Ctrl</kbd> + <kbd>K</kbd><span>清空日志</span></li>
+        <li><kbd>Ctrl</kbd> + <kbd>P</kbd><span>暂停 / 恢复刷新</span></li>
+        <li><kbd>↑</kbd> / <kbd>↓</kbd><span>浏览发送历史(输入框内)</span></li>
+        <li><kbd>Esc</kbd><span>关闭弹层 / 断开连接</span></li>
+      </ul>
+      <h3>看不到串口?</h3>
+      <ol>
+        <li><b>下拉列表为空是正常的</b>:浏览器只显示你授权过的设备,首次要按「连接串口」在系统选择框里勾选。</li>
+        <li><b>选择框里也没有设备</b>:先装 USB 转串口驱动(WCH CH34x / CP210x / FTDI),在设备管理器里确认能看到 COM 口。</li>
+        <li><b>页面地址必须是</b> <code>http://127.0.0.1</code> 或 <code>https://</code>;用 <code>file://</code> 打开拿不到串口权限。</li>
+        <li><b>能选中但打不开</b>:说明 COM 口被串口助手、Arduino IDE 等程序占用,先关掉它们。</li>
+      </ol>
+      <h3>说明</h3>
+      <ul>
+        <li>右上角调色板按钮打开「外观」:可切换六套主题,或把界面缩放到合适大小(80%–200%),设置自动保存。</li>
+        <li>接收帧按空闲 24ms 切分,高波特率下自动归并,避免逐字节刷屏。</li>
+        <li>HEX 模式接受 <code>48 65</code>、<code>4865</code>、<code>0x48,0x65</code> 等写法。</li>
+        <li>日志最多保留 2000 帧,超出后丢弃最旧记录;导出包含完整时间戳与方向。</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<!-- build:inline-js:start -->
+<script>
+// 本段由 build.mjs 从 js/*.js 生成,请改源文件后重新执行 node build.mjs。
+const SS = {};
+/* ===== format.js ===== */
+(() => {
+  'use strict';
+/**
+ * 字节与文本之间的转换、校验和计算。
+ * 这一层不做 DOM 访问,便于单独测试。
+ */
+
+const BAUD_PRESETS = [1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200,
+  230400, 460800, 921600, 1500000, 2000000];
+
+const HEX_ONLY = /^[0-9a-fA-F]+$/;
+
+/**
+ * 解析 HEX 输入。接受 "48 65"、"4865"、"0x48,0x65"、"48-65" 等写法。
+ * @param {string} input
+ * @returns {Uint8Array}
+ */
+function hexToBytes(input) {
+  const raw = String(input ?? '');
+  if (!raw.trim()) return new Uint8Array(0);
+
+  const cleaned = raw.replace(/0x/gi, '').replace(/[\s,;:_-]+/g, '');
+  if (!cleaned) return new Uint8Array(0);
+  if (!HEX_ONLY.test(cleaned)) {
+    const bad = cleaned.replace(/[0-9a-fA-F]/g, '').charAt(0) || '?';
+    throw new Error(`HEX 中包含非法字符「${bad}」`);
+  }
+  if (cleaned.length % 2 !== 0) {
+    throw new Error('HEX 长度为奇数,请补全为完整字节');
+  }
+
+  const out = new Uint8Array(cleaned.length / 2);
+  for (let i = 0; i < out.length; i += 1) {
+    out[i] = Number.parseInt(cleaned.slice(i * 2, i * 2 + 2), 16);
+  }
+  return out;
+}
+
+/**
+ * @param {Uint8Array} bytes
+ * @param {{upper?: boolean, sep?: string, limit?: number}} [opts]
+ */
+function bytesToHex(bytes, opts = {}) {
+  const { upper = true, sep = ' ', limit = Infinity } = opts;
+  const n = Math.min(bytes.length, limit);
+  const parts = new Array(n);
+  for (let i = 0; i < n; i += 1) {
+    const h = bytes[i].toString(16).padStart(2, '0');
+    parts[i] = upper ? h.toUpperCase() : h;
+  }
+  let out = parts.join(sep);
+  if (bytes.length > n) out += ` … (+${bytes.length - n})`;
+  return out;
+}
+
+const TEXT_DECODER = new TextDecoder('utf-8', { fatal: false });
+const CONTROL_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;
+
+function printableByte(b) {
+  if (b === 0x0a || b === 0x0d) return '\n';
+  if (b === 0x09) return '  ';
+  if (b >= 0x20 && b <= 0x7e) return String.fromCharCode(b);
+  return '·';
+}
+
+/**
+ * 把一帧字节渲染成可读文本。合法 UTF-8 直接解码,
+ * 否则退化为逐字节可打印形式,避免整帧变成替换字符。
+ * @param {Uint8Array} bytes
+ */
+function bytesToText(bytes) {
+  const decoded = TEXT_DECODER.decode(bytes);
+  let text = decoded;
+  if (decoded.includes('\uFFFD')) {
+    text = '';
+    for (let i = 0; i < bytes.length; i += 1) text += printableByte(bytes[i]);
+  }
+  return text
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n')
+    .replace(CONTROL_RE, '·');
+}
+
+/** UTF-8 编码发送内容。 */
+function textToBytes(text) {
+  return new TextEncoder().encode(text);
+}
+
+function concatBytes(chunks) {
+  let total = 0;
+  for (const c of chunks) total += c.length;
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const c of chunks) {
+    out.set(c, offset);
+    offset += c.length;
+  }
+  return out;
+}
+
+/** CRC16/Modbus,多项式 0xA001,初值 0xFFFF。 */
+function crc16Modbus(bytes, init = 0xffff) {
+  let crc = init & 0xffff;
+  for (let i = 0; i < bytes.length; i += 1) {
+    crc ^= bytes[i];
+    for (let bit = 0; bit < 8; bit += 1) {
+      crc = (crc & 1) ? ((crc >>> 1) ^ 0xa001) : (crc >>> 1);
+    }
+  }
+  return crc & 0xffff;
+}
+
+/** 累加和,取低 8 位。 */
+function sum8(bytes) {
+  let sum = 0;
+  for (let i = 0; i < bytes.length; i += 1) sum = (sum + bytes[i]) & 0xff;
+  return sum;
+}
+
+/** 异或校验。 */
+function xor8(bytes) {
+  let x = 0;
+  for (let i = 0; i < bytes.length; i += 1) x ^= bytes[i];
+  return x;
+}
+
+/**
+ * 追加校验字节。
+ * @param {Uint8Array} bytes
+ * @param {'none'|'crc16'|'sum8'|'xor8'} kind
+ * @param {'le'|'be'} [endian] crc16 的两字节顺序
+ */
+function appendChecksum(bytes, kind = 'none', endian = 'le') {
+  if (kind === 'none' || bytes.length === 0) return bytes;
+  if (kind === 'sum8' || kind === 'xor8') {
+    const v = kind === 'sum8' ? sum8(bytes) : xor8(bytes);
+    const out = new Uint8Array(bytes.length + 1);
+    out.set(bytes, 0);
+    out[bytes.length] = v;
+    return out;
+  }
+  const crc = crc16Modbus(bytes);
+  const lo = crc & 0xff;
+  const hi = (crc >>> 8) & 0xff;
+  const out = new Uint8Array(bytes.length + 2);
+  out.set(bytes, 0);
+  out[bytes.length] = endian === 'le' ? lo : hi;
+  out[bytes.length + 1] = endian === 'le' ? hi : lo;
+  return out;
+}
+
+/** 人可读的字节数。 */
+function formatBytes(n) {
+  if (!Number.isFinite(n) || n < 0) return '0 B';
+  if (n < 1024) return `${Math.round(n)} B`;
+  if (n < 1024 * 1024) {
+    const v = n / 1024;
+    return `${v < 10 ? v.toFixed(2) : v.toFixed(1)} KB`;
+  }
+  return `${(n / 1024 / 1024).toFixed(2)} MB`;
+}
+
+/** 毫秒 → mm:ss / hh:mm:ss。 */
+function formatDuration(ms) {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const s = total % 60;
+  const m = Math.floor(total / 60) % 60;
+  const h = Math.floor(total / 3600);
+  const pad = (v) => String(v).padStart(2, '0');
+  return h > 0 ? `${pad(h)}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
+}
+
+/** 本地时间 HH:mm:ss.SSS */
+function formatClock(date = new Date()) {
+  const pad = (v, n = 2) => String(v).padStart(n, '0');
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}.${pad(date.getMilliseconds(), 3)}`;
+}
+
+  SS.hexToBytes = hexToBytes;
+  SS.bytesToHex = bytesToHex;
+  SS.bytesToText = bytesToText;
+  SS.textToBytes = textToBytes;
+  SS.concatBytes = concatBytes;
+  SS.crc16Modbus = crc16Modbus;
+  SS.sum8 = sum8;
+  SS.xor8 = xor8;
+  SS.appendChecksum = appendChecksum;
+  SS.formatBytes = formatBytes;
+  SS.formatDuration = formatDuration;
+  SS.formatClock = formatClock;
+  SS.BAUD_PRESETS = BAUD_PRESETS;
+})();
+
+/* ===== serial.js ===== */
+(() => {
+  'use strict';
+/**
+ * Web Serial 会话管理:打开/关闭端口、读循环、写队列、帧聚合,
+ * 以及不依赖硬件的内置模拟设备。
+ */
+const { concatBytes, textToBytes, bytesToText, bytesToHex, formatDuration } = SS;
+
+/** 串口空闲多久视为一帧结束。 */
+const FRAME_GAP_MS = 24;
+
+class SerialManager {
+  constructor(handlers = {}) {
+    this.onFrame = handlers.onFrame || (() => {});
+    this.onState = handlers.onState || (() => {});
+    this.onError = handlers.onError || (() => {});
+    this.onDeviceChange = handlers.onDeviceChange || (() => {});
+
+    this.state = 'idle'; // idle | connecting | open | closing
+    this.mock = false;
+    this.port = null;
+    this.backend = ''; // '' 未探测 | webserial | bridge | none
+    this._ws = null;
+    this.granted = [];
+    this.label = '';
+
+    this.rxBytes = 0;
+    this.txBytes = 0;
+    this.rxFrames = 0;
+    this.txFrames = 0;
+    this.startedAt = 0;
+
+    this._reader = null;
+    this._writer = null;
+    this._pumpPromise = null;
+    this._frameChunks = [];
+    this._frameTimer = 0;
+    this._txQueue = Promise.resolve();
+    this._closing = false;
+    this._mockTimer = 0;
+    this._mockTimers = new Set();
+
+    this._bindHotplug();
+  }
+
+  static get supported() {
+    return typeof navigator !== 'undefined' && Boolean(navigator.serial);
+  }
+
+  /** 本地桥接(/api/ports)可用时返回 { ok, ports },否则 null。 */
+  static async probeBridge() {
+    try {
+      const res = await fetch('/api/ports', { cache: 'no-store' });
+      if (!res.ok) return null;
+      const data = await res.json();
+      return data && typeof data.ok === 'boolean' ? data : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * 后端只探测一次:有本地桥接就用它(能列出系统全部串口),
+   * 否则退回 Web Serial;两者都没有时界面只能玩模拟设备。
+   */
+  async ensureBackend() {
+    if (this.backend) return this.backend;
+    const probe = await SerialManager.probeBridge();
+    if (probe && probe.ok) {
+      this.backend = 'bridge';
+    } else if (SerialManager.supported) {
+      this.backend = 'webserial';
+    } else {
+      this.backend = 'none';
+    }
+    return this.backend;
+  }
+
+  _bindHotplug() {
+    if (!SerialManager.supported) return;
+    const onPlug = () => {
+      this.refreshPorts().then(() => this.onDeviceChange());
+    };
+    navigator.serial.addEventListener('connect', onPlug);
+    navigator.serial.addEventListener('disconnect', (event) => {
+      if (!this.mock && event.target === this.port) {
+        this.onError('设备已拔出,串口连接已断开');
+        this.disconnect();
+      }
+      this.refreshPorts().then(() => this.onDeviceChange());
+    });
+  }
+
+  async refreshPorts() {
+    this.granted = [];
+    await this.ensureBackend();
+    if (this.backend === 'bridge') {
+      const probe = await SerialManager.probeBridge();
+      this.granted = (probe?.ports || []).map((item) => {
+        // 系统的 description 往往自带 "(COM4)",和 device 重复,拼起来会撑爆下拉框
+        const desc = String(item.description || '').replace(/\(\s*COM\d+\s*\)/i, '').trim();
+        return {
+          device: item.device,
+          label: desc && desc !== item.device ? `${item.device} · ${desc}` : item.device,
+        };
+      });
+      return this.granted;
+    }
+    if (!SerialManager.supported) return this.granted;
+    // getPorts 在个别环境下会长时间不返回,超时按"无已授权端口"处理,避免界面卡在检测中。
+    let timer;
+    try {
+      this.granted = await Promise.race([
+        navigator.serial.getPorts(),
+        new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error('读取端口超时')), 2000);
+        }),
+      ]);
+    } catch {
+      this.granted = [];
+    } finally {
+      clearTimeout(timer);
+    }
+    return this.granted;
+  }
+
+  static describePort(port, index) {
+    if (port && port.label) return port.label;
+    const info = typeof port.getInfo === 'function' ? port.getInfo() : {};
+    const vid = info.usbVendorId;
+    const pid = info.usbProductId;
+    if (vid != null && pid != null) {
+      const hex = (v) => v.toString(16).toUpperCase().padStart(4, '0');
+      return `USB 设备 ${hex(vid)}:${hex(pid)}`;
+    }
+    return `串口设备 ${index + 1}`;
+  }
+
+  /**
+   * @param {object} options
+   * @param {number} options.baudRate
+   * @param {7|8} options.dataBits
+   * @param {1|2} options.stopBits
+   * @param {'none'|'even'|'odd'} options.parity
+   * @param {'none'|'hardware'} options.flowControl
+   * @param {SerialPort|null} [options.port] 已授权端口;为空时弹出选择框
+   * @param {boolean} [options.mock]
+   */
+  async connect(options) {
+    if (this.state === 'open' || this.state === 'connecting') return;
+    this._closing = false;
+    this._setState('connecting', { label: options.mock ? '模拟设备' : '' });
+
+    try {
+      if (options.mock) {
+        this._openMock();
+      } else {
+        await this._openHardware(options);
+      }
+      this.rxBytes = 0;
+      this.txBytes = 0;
+      this.rxFrames = 0;
+      this.txFrames = 0;
+      this.startedAt = Date.now();
+      this._setState('open', { mock: this.mock, label: this.label });
+    } catch (err) {
+      this._closing = true;
+      await this._teardown();
+      this._closing = false;
+      this._setState('idle');
+      throw err;
+    }
+  }
+
+  async _openHardware(options) {
+    await this.ensureBackend();
+    if (this.backend === 'bridge') {
+      await this._openBridge(options);
+      return;
+    }
+    if (!SerialManager.supported) {
+      throw new Error('当前浏览器不支持 Web Serial,请改用 Chrome / Edge 或启动模拟设备');
+    }
+    let port = options.port || null;
+    if (!port) {
+      port = await navigator.serial.requestPort();
+      await this.refreshPorts();
+    }
+    this.port = port;
+    this.label = SerialManager.describePort(port, 0);
+    await port.open({
+      baudRate: options.baudRate,
+      dataBits: options.dataBits,
+      stopBits: options.stopBits,
+      parity: options.parity,
+      flowControl: options.flowControl,
+      bufferSize: 65536,
+    });
+    this._pumpPromise = this._pump();
+  }
+
+  /** 通过本地桥接打开串口:握手后由服务端独占该 COM 口。 */
+  async _openBridge(options) {
+    const item = options.port;
+    if (!item || !item.device) throw new Error('请先选择串口设备');
+    await new Promise((resolve, reject) => {
+      const ws = new WebSocket(`ws://${location.host}/ws`);
+      ws.binaryType = 'arraybuffer';
+      this._ws = ws;
+      let settled = false;
+
+      const fail = (message) => {
+        if (settled) return;
+        settled = true;
+        this._ws = null;
+        try { ws.close(); } catch { /* 已关闭 */ }
+        reject(new Error(message));
+      };
+
+      ws.addEventListener('open', () => {
+        ws.send(JSON.stringify({
+          cmd: 'open',
+          port: item.device,
+          baudRate: options.baudRate,
+          dataBits: options.dataBits,
+          parity: options.parity,
+          stopBits: options.stopBits,
+        }));
+      });
+      ws.addEventListener('message', (event) => {
+        if (typeof event.data === 'string') {
+          let msg;
+          try { msg = JSON.parse(event.data); } catch { return; }
+          if (msg.ev === 'opened') {
+            if (settled) return;
+            settled = true;
+            this.label = msg.label || item.label;
+            resolve();
+          } else if (msg.ev === 'error') {
+            fail(msg.message || '串口打开失败');
+          } else if (msg.ev === 'closed' && this.state === 'open') {
+            this._onBridgeClosed();
+          }
+          return;
+        }
+        this._ingest(new Uint8Array(event.data));
+      });
+      ws.addEventListener('close', () => {
+        if (!settled) fail('本地桥接连接中断');
+        else if (this.state === 'open' && !this._closing) this._onBridgeClosed();
+      });
+      ws.addEventListener('error', () => fail('无法连接本地桥接服务'));
+    });
+    this.label = this.label || item.label;
+  }
+
+  _onBridgeClosed() {
+    if (this.state !== 'open') return;
+    this._ws = null;
+    this._closing = true;
+    this._teardown().then(() => {
+      this._closing = false;
+      this._setState('idle');
+      this.onError('串口连接已断开');
+    });
+  }
+
+  async _pump() {
+    const port = this.port;
+    if (!port || !port.readable) return;
+    const reader = port.readable.getReader();
+    this._reader = reader;
+    try {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        if (value && value.length) this._ingest(value);
+      }
+    } catch (err) {
+      if (!this._closing) this.onError(`读取失败:${this._describe(err)}`);
+    } finally {
+      try {
+        reader.releaseLock();
+      } catch {
+        /* 已被取消时忽略 */
+      }
+      if (this._reader === reader) this._reader = null;
+    }
+  }
+
+  async disconnect() {
+    if (this.state === 'idle') return;
+    this._closing = true;
+    this._setState('closing');
+    this._flushFrame();
+    await this._teardown();
+    this._closing = false;
+    this._setState('idle');
+  }
+
+  async _teardown() {
+    if (this._ws) {
+      const ws = this._ws;
+      this._ws = null;
+      try { ws.send(JSON.stringify({ cmd: 'close' })); } catch { /* 已关闭 */ }
+      try { ws.close(); } catch { /* 已关闭 */ }
+    }
+    if (this._mockTimer) {
+      clearInterval(this._mockTimer);
+      this._mockTimer = 0;
+    }
+    for (const t of this._mockTimers) clearTimeout(t);
+    this._mockTimers.clear();
+    if (this._frameTimer) {
+      clearTimeout(this._frameTimer);
+      this._frameTimer = 0;
+    }
+
+    if (this._reader) {
+      try {
+        await this._reader.cancel();
+      } catch {
+        /* 忽略 */
+      }
+    }
+    if (this._pumpPromise) {
+      try {
+        await this._pumpPromise;
+      } catch {
+        /* 忽略 */
+      }
+      this._pumpPromise = null;
+    }
+    if (this._writer) {
+      try {
+        this._writer.releaseLock();
+      } catch {
+        /* 忽略 */
+      }
+      this._writer = null;
+    }
+    if (this.port) {
+      try {
+        await this.port.close();
+      } catch {
+        /* 端口可能已被系统回收 */
+      }
+      this.port = null;
+    }
+    this.mock = false;
+    this.label = '';
+    this._frameChunks = [];
+  }
+
+  /**
+   * 发送字节,内部排队以保证顺序。
+   * @param {Uint8Array} bytes
+   */
+  send(bytes) {
+    if (!bytes || bytes.length === 0) return Promise.resolve();
+    if (this.state !== 'open') return Promise.reject(new Error('串口未连接'));
+    const task = () => this._writeNow(bytes);
+    this._txQueue = this._txQueue.then(task, task);
+    return this._txQueue;
+  }
+
+  async _writeNow(bytes) {
+    if (this.state !== 'open') throw new Error('串口未连接');
+    if (this.mock) {
+      this._accountTx(bytes);
+      this._mockReceive(bytes);
+      return;
+    }
+    if (this.backend === 'bridge') {
+      if (!this._ws || this._ws.readyState !== WebSocket.OPEN) throw new Error('串口未连接');
+      this._ws.send(bytes);
+      this._accountTx(bytes);
+      return;
+    }
+    if (!this._writer) this._writer = this.port.writable.getWriter();
+    await this._writer.write(bytes);
+    this._accountTx(bytes);
+  }
+
+  _accountTx(bytes) {
+    this.txBytes += bytes.length;
+    this.txFrames += 1;
+    this.onFrame(bytes, 'tx');
+  }
+
+  async setSignals(signals) {
+    if (this.state !== 'open' || this.mock) return;
+    if (this.backend === 'bridge') {
+      if (this._ws && this._ws.readyState === WebSocket.OPEN) {
+        this._ws.send(JSON.stringify({ cmd: 'signals', dtr: signals.dtr, rts: signals.rts }));
+      }
+      return;
+    }
+    if (!this.port) return;
+    const payload = {};
+    if (typeof signals.dtr === 'boolean') payload.dataTerminalReady = signals.dtr;
+    if (typeof signals.rts === 'boolean') payload.requestToSend = signals.rts;
+    if (!Object.keys(payload).length) return;
+    try {
+      await this.port.setSignals(payload);
+    } catch (err) {
+      this.onError(`控制线设置失败:${this._describe(err)}`);
+    }
+  }
+
+  _ingest(chunk) {
+    this.rxBytes += chunk.length;
+    this._frameChunks.push(chunk);
+    if (this._frameTimer) clearTimeout(this._frameTimer);
+    this._frameTimer = setTimeout(() => {
+      this._frameTimer = 0;
+      this._flushFrame();
+    }, FRAME_GAP_MS);
+  }
+
+  _flushFrame() {
+    if (!this._frameChunks.length) return;
+    const frame = concatBytes(this._frameChunks);
+    this._frameChunks = [];
+    this.rxFrames += 1;
+    this.onFrame(frame, 'rx');
+  }
+
+  _setState(state, extra = {}) {
+    this.state = state;
+    this.onState(state, { mock: this.mock, label: this.label, ...extra });
+  }
+
+  _describe(err) {
+    const name = err?.name || '';
+    const map = {
+      NotFoundError: '未选择串口设备',
+      InvalidStateError: '串口状态无效,可能已被其他页面占用',
+      NetworkError: '串口打开失败,设备可能被其他程序占用',
+      SecurityError: '串口访问被拒绝,请检查浏览器站点权限',
+      AbortError: '操作已取消',
+      NotReadableError: '串口不可读,请重新插拔设备',
+    };
+    return map[name] || err?.message || String(err);
+  }
+
+  /* ---------------- 模拟设备 ---------------- */
+
+  _openMock() {
+    this.mock = true;
+    this.label = '模拟设备 · ESP32-S3';
+    this._mockTimer = setInterval(() => this._mockTelemetry(), 3000);
+    this._mockLater(() => {
+      this._mockEmit('Serial-Studio Mock v1.0.0\r\n');
+      this._mockLater(() => this._mockEmit('DEVICE READY  baud=115200  mode=demo\r\n'), 220);
+    }, 160);
+  }
+
+  _mockLater(fn, delay) {
+    const id = setTimeout(() => {
+      this._mockTimers.delete(id);
+      fn();
+    }, delay);
+    this._mockTimers.add(id);
+    return id;
+  }
+
+  _mockEmit(text) {
+    if (!this.mock) return;
+    this._ingest(textToBytes(text));
+  }
+
+  _mockTelemetry() {
+    if (!this.mock) return;
+    const t = (24 + Math.sin(Date.now() / 9000) * 1.6 + Math.random() * 0.3).toFixed(1);
+    const v = (3.31 + Math.random() * 0.04).toFixed(2);
+    const rssi = -62 + Math.round(Math.random() * 6 - 3);
+    this._mockEmit(`[T] ${t}°C  [V] ${v}V  [RSSI] ${rssi}dBm\r\n`);
+  }
+
+  _mockReceive(bytes) {
+    const text = bytesToText(bytes).replace(/\s+$/, '').trim();
+    const noisy = /[^\x20-\x7e]/.test(text);
+    const reply = noisy ? this._mockReplyHex(bytes) : this._mockReply(text);
+    const delay = 30 + Math.random() * 55;
+    this._mockLater(() => this._mockEmit(reply), delay);
+  }
+
+  _mockReplyHex(bytes) {
+    return `HEX> ${bytesToHex(bytes).slice(0, 96)}\r\n`;
+  }
+
+  _mockReply(cmd) {
+    const upper = cmd.toUpperCase();
+    if (!cmd) return 'OK\r\n';
+    if (upper === 'AT') return 'OK\r\n';
+    if (upper === 'ATI' || upper === 'VER') {
+      return 'Serial-Studio Mock v1.0.0\r\nMCU: ESP32-S3 (emulated)  115200 8-N-1\r\n';
+    }
+    if (upper === 'HELP') {
+      return 'CMD: AT | ATI | VER | STAT | RESET | LED <0|1> | HELP\r\n';
+    }
+    if (upper === 'STAT') {
+      const up = formatDuration(Date.now() - this.startedAt);
+      return `uptime=${up} rx=${this.rxBytes}B tx=${this.txBytes}B frames=${this.rxFrames}/${this.txFrames}\r\n`;
+    }
+    if (upper === 'RESET') {
+      this._mockLater(() => this._mockEmit('DEVICE READY  baud=115200  mode=demo\r\n'), 400);
+      return 'OK, rebooting...\r\n';
+    }
+    if (upper.startsWith('LED')) {
+      const arg = upper.split(/\s+/)[1] || '?';
+      return arg === '0' || arg === '1' ? `OK, LED ${arg === '1' ? 'ON' : 'OFF'}\r\n` : 'ERR, usage: LED 0|1\r\n';
+    }
+    return `echo> ${cmd}\r\n`;
+  }
+}
+
+  SS.SerialManager = SerialManager;
+  SS.FRAME_GAP_MS = FRAME_GAP_MS;
+})();
+
+/* ===== logview.js ===== */
+(() => {
+  'use strict';
+/**
+ * 日志视图:环形保留、HEX/ASCII 切换、过滤高亮、导出。
+ * 只操作传入的 DOM 节点,不依赖具体页面结构。
+ */
+const { bytesToHex, bytesToText, formatClock } = SS;
+
+const MAX_ENTRIES = 2000;
+
+function escapeHtml(str) {
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function highlight(text, query) {
+  if (!query) return escapeHtml(text);
+  const lower = text.toLowerCase();
+  let out = '';
+  let from = 0;
+  for (;;) {
+    const idx = lower.indexOf(query, from);
+    if (idx === -1) {
+      out += escapeHtml(text.slice(from));
+      return out;
+    }
+    out += escapeHtml(text.slice(from, idx));
+    out += `<mark>${escapeHtml(text.slice(idx, idx + query.length))}</mark>`;
+    from = idx + query.length;
+  }
+}
+
+class LogView {
+  constructor({ list, body, empty, max = MAX_ENTRIES }) {
+    this.list = list;
+    this.body = body;
+    this.empty = empty;
+    this.max = max;
+
+    this.entries = [];
+    this.mode = 'hex';
+    this.showTs = true;
+    this.query = '';
+    this.paused = false;
+    this.follow = true;
+
+    this._onScroll = () => this._detectFollow();
+    this.body.addEventListener('scroll', this._onScroll, { passive: true });
+    this._syncEmpty();
+  }
+
+  _detectFollow() {
+    const { scrollTop, scrollHeight, clientHeight } = this.body;
+    this.follow = scrollHeight - scrollTop - clientHeight < 36;
+    if (this.follow) this.hideJump?.();
+  }
+
+  setJumpHandler(fn) {
+    this.hideJump = fn;
+  }
+
+  add(dir, bytes, ts = new Date()) {
+    const text = bytesToText(bytes);
+    const entry = {
+      dir,
+      bytes,
+      clock: formatClock(ts),
+      hex: bytesToHex(bytes),
+      text,
+      hexLower: null,
+      textLower: null,
+      srcHex: '',
+      srcText: '',
+    };
+    entry.srcHex = entry.hex;
+    entry.srcText = text;
+    entry.hexLower = entry.hex.toLowerCase();
+    entry.textLower = text.toLowerCase();
+
+    this.entries.push(entry);
+    this._trim();
+
+    if (!this.paused && this._match(entry)) {
+      this._appendHtml(this._rowHtml(entry));
+    }
+    this._syncEmpty();
+    if (this.follow && !this.paused) this.scrollToBottom();
+  }
+
+  addSystem(text, tone = 'sys') {
+    const entry = {
+      dir: tone,
+      bytes: null,
+      clock: formatClock(new Date()),
+      hex: '',
+      text,
+      hexLower: '',
+      textLower: text.toLowerCase(),
+      srcHex: '',
+      srcText: text,
+    };
+    this.entries.push(entry);
+    this._trim();
+    if (!this.paused && this._match(entry)) this._appendHtml(this._rowHtml(entry));
+    this._syncEmpty();
+    if (this.follow && !this.paused) this.scrollToBottom();
+  }
+
+  _appendHtml(html) {
+    this.list.insertAdjacentHTML('beforeend', html);
+  }
+
+  _trim() {
+    const overflow = this.entries.length - this.max;
+    if (overflow <= 0) return;
+    this.entries.splice(0, overflow);
+    if (!this.paused) {
+      for (let i = 0; i < overflow; i += 1) {
+        const first = this.list.firstElementChild;
+        if (!first) break;
+        first.remove();
+      }
+    }
+  }
+
+  _match(entry) {
+    if (!this.query) return true;
+    return entry.hexLower.includes(this.query) || entry.textLower.includes(this.query);
+  }
+
+  _rowHtml(entry) {
+    if (entry.dir === 'sys') {
+      const body = highlight(entry.text, this.query);
+      return `<div class="log-row sys${this.showTs ? '' : ' no-ts'}">`
+        + `<span class="ts">${entry.clock}</span>`
+        + `<span class="dir">SYS</span>`
+        + `<span class="body">${body}</span></div>`;
+    }
+
+    const hex = highlight(entry.hex, this.query);
+    let asciiText = entry.text;
+    let tail = '';
+    const trail = asciiText.match(/\n+$/);
+    if (trail) {
+      asciiText = asciiText.slice(0, -trail[0].length);
+      tail = '<span class="nl">↵</span>';
+    }
+    const asc = highlight(asciiText, this.query) + tail;
+
+    return `<div class="log-row ${entry.dir}${this.showTs ? '' : ' no-ts'}">`
+      + `<span class="ts">${entry.clock}</span>`
+      + `<span class="dir">${entry.dir.toUpperCase()}</span>`
+      + `<span class="body"><span class="hex">${hex}</span><span class="asc">${asc}</span>`
+      + `<span class="len">${entry.bytes.length}B</span></span></div>`;
+  }
+
+  _syncEmpty() {
+    const isEmpty = this.entries.length === 0;
+    this.empty?.classList.toggle('hidden', !isEmpty);
+  }
+
+  scrollToBottom() {
+    this.body.scrollTop = this.body.scrollHeight;
+    this.follow = true;
+  }
+
+  setMode(mode) {
+    if (mode !== 'hex' && mode !== 'ascii') return;
+    this.mode = mode;
+    this.list.dataset.mode = mode;
+  }
+
+  setShowTs(show) {
+    this.showTs = Boolean(show);
+    this._renderAll();
+  }
+
+  setPaused(paused) {
+    this.paused = Boolean(paused);
+    if (!this.paused) this._renderAll();
+  }
+
+  /** @returns {{matched:number, total:number}} */
+  filter(query) {
+    this.query = String(query || '').trim().toLowerCase();
+    this._renderAll();
+    let matched = 0;
+    for (const e of this.entries) if (this._match(e)) matched += 1;
+    return { matched, total: this.entries.length };
+  }
+
+  _renderAll() {
+    const parts = [];
+    for (const entry of this.entries) {
+      if (!this._match(entry)) continue;
+      parts.push(this._rowHtml(entry));
+    }
+    this.list.innerHTML = parts.join('');
+    this._syncEmpty();
+    if (this.follow) this.scrollToBottom();
+  }
+
+  clear() {
+    this.entries = [];
+    this.list.innerHTML = '';
+    this._syncEmpty();
+    this.follow = true;
+  }
+
+  /** 生成可下载文本,按当前显示模式与过滤条件。 */
+  exportText(meta = {}) {
+    const stamp = new Date();
+    const lines = [
+      '# Serial Studio 串口日志',
+      `# 导出时间: ${stamp.toLocaleString('zh-CN')}`,
+      `# 端口: ${meta.port || '未连接'}   参数: ${meta.config || ''}   格式: ${this.mode.toUpperCase()}`,
+      `# 记录: ${this.entries.length} 帧${this.query ? `(过滤: ${this.query})` : ''}`,
+      '',
+    ];
+    for (const e of this.entries) {
+      if (!this._match(e)) continue;
+      if (e.dir === 'sys') {
+        lines.push(`[${e.clock}] SYS           ${e.text.replace(/\n/g, '\\n')}`);
+        continue;
+      }
+      const body = this.mode === 'hex' ? e.hex : e.text.replace(/\n/g, '\\n').replace(/\r/g, '');
+      lines.push(`[${e.clock}] ${e.dir.toUpperCase()} ${String(e.bytes.length).padStart(5)}B  ${body}`);
+    }
+    return `${lines.join('\n')}\n`;
+  }
+}
+
+  SS.LogView = LogView;
+})();
+
+/* ===== send.js ===== */
+(() => {
+  'use strict';
+/**
+ * 发送面板:ASCII/HEX 构造、校验和、历史、循环发送、快捷指令。
+ */
+const { textToBytes, hexToBytes, appendChecksum, bytesToHex } = SS;
+
+const HISTORY_KEY = 'serial-studio:history';
+const QUICK_KEY = 'serial-studio:quick';
+const MAX_HISTORY = 60;
+
+const DEFAULT_QUICKS = [
+  { name: 'AT 测试', body: 'AT', mode: 'ascii' },
+  { name: '设备信息', body: 'ATI', mode: 'ascii' },
+  { name: '运行状态', body: 'STAT', mode: 'ascii' },
+  { name: '软复位', body: 'RESET', mode: 'ascii' },
+];
+
+function load(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function save(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    /* 隐私模式下写入失败不影响使用 */
+  }
+}
+
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+class SendPanel {
+  /**
+   * @param {object} opts
+   * @param {Record<string, HTMLElement>} opts.dom
+   * @param {(bytes: Uint8Array) => Promise<void>} opts.onSend
+   */
+  constructor({ dom, onSend }) {
+    this.dom = dom;
+    this.onSend = onSend;
+    this.mode = 'ascii';
+    this.history = load(HISTORY_KEY, []);
+    this.historyIndex = -1;
+    this.quicks = load(QUICK_KEY, DEFAULT_QUICKS);
+    this.repeatOn = false;
+    this.repeatTimer = 0;
+    this.connected = false;
+    this._flashTimer = 0;
+    this._bind();
+    this._renderQuicks();
+    this.updatePreview();
+  }
+
+  /* ---------------- 构造 ---------------- */
+
+  checksumKind() {
+    return this.dom.checksum?.value || 'none';
+  }
+
+  buildPayload() {
+    const raw = this.dom.input.value;
+    if (this.mode === 'hex') {
+      // HEX 模式按字节精确发送,不追加行尾,避免误加 0x0D 0x0A。
+      return appendChecksum(hexToBytes(raw), this.checksumKind());
+    }
+    // 空输入不发送纯行尾,避免误触发设备的空命令帧。
+    if (raw === '') return new Uint8Array(0);
+    const text = raw + (this.dom.eol.value || '');
+    return appendChecksum(textToBytes(text), this.checksumKind());
+  }
+
+  updatePreview() {
+    const info = this.dom.inputInfo;
+    if (!info) return;
+    try {
+      const bytes = this.buildPayload();
+      info.textContent = `${bytes.length} B`;
+      info.classList.remove('invalid');
+    } catch (err) {
+      info.textContent = err.message;
+      info.classList.add('invalid');
+    }
+  }
+
+  /* ---------------- 发送 ---------------- */
+
+  async sendCurrent(opts = {}) {
+    let bytes;
+    try {
+      bytes = this.buildPayload();
+    } catch (err) {
+      this.flash(err.message, true);
+      return false;
+    }
+    if (!bytes.length) {
+      if (!opts.silent) this.flash('内容为空', true);
+      return false;
+    }
+    if (!this.connected) {
+      this.flash('串口未连接', true);
+      this.setRepeat(false);
+      return false;
+    }
+    try {
+      await this.onSend(bytes);
+      if (this.mode === 'ascii' && this.dom.input.value.trim()) {
+        this.pushHistory(this.dom.input.value);
+      }
+      if (!opts.silent) this.flash(`已发送 ${bytes.length} B`);
+      return true;
+    } catch (err) {
+      this.flash(err?.message || '发送失败', true);
+      this.setRepeat(false);
+      return false;
+    }
+  }
+
+  flash(text, isError = false) {
+    const el = this.dom.sendState;
+    if (!el) return;
+    clearTimeout(this._flashTimer);
+    el.textContent = text;
+    el.classList.toggle('is-error', isError);
+    this._flashTimer = setTimeout(() => {
+      el.textContent = '就绪';
+      el.classList.remove('is-error');
+    }, 2200);
+  }
+
+  pushHistory(value) {
+    const v = value.trim();
+    if (!v) return;
+    this.history = [v, ...this.history.filter((h) => h !== v)].slice(0, MAX_HISTORY);
+    this.historyIndex = -1;
+    save(HISTORY_KEY, this.history);
+  }
+
+  cycleHistory(dir) {
+    if (!this.history.length) return;
+    if (this.historyIndex === -1) {
+      this.historyIndex = dir < 0 ? this.history.length - 1 : 0;
+    } else {
+      this.historyIndex += dir;
+    }
+    if (this.historyIndex < 0) this.historyIndex = 0;
+    if (this.historyIndex >= this.history.length) {
+      this.historyIndex = -1;
+      this.dom.input.value = '';
+    } else {
+      this.dom.input.value = this.history[this.historyIndex];
+    }
+    this.autoGrow();
+    this.updatePreview();
+  }
+
+  /* ---------------- 循环发送 ---------------- */
+
+  setRepeat(on) {
+    const want = Boolean(on) && this.connected;
+    if (this.dom.repeat) this.dom.repeat.checked = want;
+    if (!want) {
+      this.repeatOn = false;
+      clearTimeout(this.repeatTimer);
+      this.repeatTimer = 0;
+      return;
+    }
+    if (this.repeatOn) return;
+    this.repeatOn = true;
+    this._loop();
+  }
+
+  async _loop() {
+    if (!this.repeatOn) return;
+    await this.sendCurrent({ silent: true });
+    if (!this.repeatOn) return;
+    const ms = Math.max(10, Number(this.dom.repeatMs?.value) || 1000);
+    this.repeatTimer = setTimeout(() => this._loop(), ms);
+  }
+
+  setConnected(connected) {
+    this.connected = Boolean(connected);
+    if (this.dom.btnSend) this.dom.btnSend.disabled = !this.connected;
+    if (!this.connected) this.setRepeat(false);
+  }
+
+  /* ---------------- 快捷指令 ---------------- */
+
+  _renderQuicks() {
+    const list = this.dom.quickList;
+    if (!list) return;
+    if (!this.quicks.length) {
+      list.innerHTML = '<p class="hint">还没有快捷指令,在下方添加常用命令。</p>';
+      return;
+    }
+    list.innerHTML = this.quicks
+      .map((q, i) => {
+        const preview = q.mode === 'hex'
+          ? `HEX · ${bytesToHex(hexToBytesSafe(q.body), { limit: 12 })}`
+          : q.body.replace(/\n/g, '⏎');
+        return `<div class="quick-item" data-index="${i}">
+          <button class="quick-send" data-action="send" title="点击发送">
+            <span class="qn">${escapeHtml(q.name)}</span>
+            <span class="qb">${escapeHtml(preview)}</span>
+          </button>
+          <button class="quick-del" data-action="del" title="删除" aria-label="删除">
+            <svg class="icon" viewBox="0 0 24 24" style="width:12px;height:12px">
+              <use href="#i-close"/>
+            </svg>
+          </button>
+        </div>`;
+      })
+      .join('');
+  }
+
+  addQuick() {
+    const name = this.dom.quickName.value.trim();
+    const body = this.dom.quickBody.value;
+    const mode = this.dom.quickMode.value;
+    if (!name) return this.flash('请填写指令名称', true);
+    if (!body.trim()) return this.flash('请填写指令内容', true);
+    if (mode === 'hex') {
+      try {
+        hexToBytes(body);
+      } catch (err) {
+        return this.flash(err.message, true);
+      }
+    }
+    this.quicks.push({ name, body, mode });
+    save(QUICK_KEY, this.quicks);
+    this.dom.quickName.value = '';
+    this.dom.quickBody.value = '';
+    this._renderQuicks();
+    this.flash(`已添加快捷指令「${name}」`);
+  }
+
+  async sendQuick(index) {
+    const q = this.quicks[index];
+    if (!q) return;
+    let bytes;
+    try {
+      bytes = q.mode === 'hex' ? hexToBytes(q.body) : textToBytes(q.body + (this.dom.eol.value || ''));
+    } catch (err) {
+      return this.flash(err.message, true);
+    }
+    if (!bytes.length) return this.flash('指令内容为空', true);
+    if (!this.connected) return this.flash('串口未连接', true);
+    try {
+      await this.onSend(bytes);
+      this.flash(`已发送「${q.name}」`);
+    } catch (err) {
+      this.flash(err?.message || '发送失败', true);
+    }
+  }
+
+  removeQuick(index) {
+    this.quicks.splice(index, 1);
+    save(QUICK_KEY, this.quicks);
+    this._renderQuicks();
+  }
+
+  /* ---------------- 事件 ---------------- */
+
+  autoGrow() {
+    const el = this.dom.input;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(Math.max(el.scrollHeight, 38), 148)}px`;
+  }
+
+  _bind() {
+    const d = this.dom;
+
+    d.input.addEventListener('input', () => {
+      this.autoGrow();
+      this.updatePreview();
+    });
+
+    d.input.addEventListener('keydown', (event) => {
+      if (event.isComposing) return;
+      const plain = !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey;
+      if (event.key === 'ArrowUp' && plain && !d.input.value.includes('\n')) {
+        event.preventDefault();
+        this.cycleHistory(-1);
+      } else if (event.key === 'ArrowDown' && plain && !d.input.value.includes('\n')) {
+        event.preventDefault();
+        this.cycleHistory(1);
+      } else if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+        event.preventDefault();
+        this.sendCurrent();
+      }
+    });
+
+    d.btnSend.addEventListener('click', () => this.sendCurrent());
+
+    d.sendMode.addEventListener('click', (event) => {
+      const btn = event.target.closest('[data-send-mode]');
+      if (!btn) return;
+      this.mode = btn.dataset.sendMode;
+      for (const b of d.sendMode.querySelectorAll('[data-send-mode]')) {
+        b.classList.toggle('active', b === btn);
+      }
+      if (d.eol) d.eol.disabled = this.mode === 'hex';
+      this.updatePreview();
+    });
+
+    d.eol.addEventListener('change', () => this.updatePreview());
+    d.checksum?.addEventListener('change', () => this.updatePreview());
+
+    d.repeat.addEventListener('change', () => this.setRepeat(d.repeat.checked));
+
+    d.btnQuickAdd.addEventListener('click', () => this.addQuick());
+    d.quickBody?.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        this.addQuick();
+      }
+    });
+
+    d.quickList.addEventListener('click', (event) => {
+      const item = event.target.closest('.quick-item');
+      if (!item) return;
+      const index = Number(item.dataset.index);
+      const action = event.target.closest('[data-action]')?.dataset.action;
+      if (action === 'del') this.removeQuick(index);
+      else this.sendQuick(index);
+    });
+
+    this.autoGrow();
+  }
+}
+
+function hexToBytesSafe(body) {
+  try {
+    return hexToBytes(body);
+  } catch {
+    return new Uint8Array(0);
+  }
+}
+
+  SS.SendPanel = SendPanel;
+})();
+
+/* ===== app.js ===== */
+(() => {
+  'use strict';
+/**
+ * 应用装配层:DOM 绑定、连接状态机、统计采样、主题与持久化。
+ */
+const { SerialManager } = SS;
+const { LogView } = SS;
+const { SendPanel } = SS;
+const { formatBytes, formatDuration } = SS;
+
+const CFG_KEY = 'serial-studio:config';
+
+/** 可选主题:sw 仅用于设置面板里的迷你预览,真实配色见 styles.css 的 html[data-theme=...] */
+const THEMES = [
+  { id: 'dark', name: '暗夜极光', sw: { bg: '#0a0d13', panel: '#10151e', accent: '#35d39a', accent2: '#4ea8ff', txt: '#e7edf6' } },
+  { id: 'light', name: '极光白昼', sw: { bg: '#f2f5f9', panel: '#ffffff', accent: '#0f9f74', accent2: '#1a73e8', txt: '#131a24' } },
+  { id: 'ocean', name: '深海蓝调', sw: { bg: '#070d1a', panel: '#0d1729', accent: '#38bdf8', accent2: '#a78bfa', txt: '#e6eefc' } },
+  { id: 'violet', name: '星云紫', sw: { bg: '#0d0919', panel: '#161026', accent: '#c084fc', accent2: '#38bdf8', txt: '#f0ebff' } },
+  { id: 'amber', name: '琥珀终端', sw: { bg: '#0f0b06', panel: '#19140d', accent: '#ffb454', accent2: '#6fd6ff', txt: '#f4e8d2' } },
+  { id: 'rose', name: '樱粉晨光', sw: { bg: '#fbf1f5', panel: '#fffafd', accent: '#ad2a5c', accent2: '#604fe0', txt: '#2c1a25' } },
+];
+const SCALE_MIN = 80;
+const SCALE_MAX = 200;
+const SCALE_STEP = 5;
+
+const $ = (id) => document.getElementById(id);
+
+const el = {
+  portPill: $('port-pill'),
+  portLabel: $('port-label'),
+  flowPill: $('flow-pill'),
+  btnAppearance: $('btn-appearance'),
+  appearancePop: $('appearance-pop'),
+  themeGrid: $('theme-grid'),
+  scaleRange: $('scale-range'),
+  scaleValue: $('scale-value'),
+  scalePresets: $('scale-presets'),
+  btnHelp: $('btn-help'),
+  btnHelpClose: $('btn-help-close'),
+  helpModal: $('help-modal'),
+
+  portSelect: $('port-select'),
+  btnRefreshPorts: $('btn-refresh-ports'),
+  baud: $('baud'),
+  dataBits: $('data-bits'),
+  parity: $('parity'),
+  stopBits: $('stop-bits'),
+  flow: $('flow'),
+  dtr: $('dtr'),
+  rts: $('rts'),
+  btnConnect: $('btn-connect'),
+  btnConnectText: $('btn-connect-text'),
+  connHint: $('conn-hint'),
+  connBadge: $('conn-badge'),
+
+  mRx: $('m-rx'),
+  mTx: $('m-tx'),
+  mFrames: $('m-frames'),
+  mUptime: $('m-uptime'),
+  rateBadge: $('rate-badge'),
+  rateChart: $('rate-chart'),
+
+  btnMock: $('btn-mock'),
+  btnMockText: $('btn-mock-text'),
+
+  viewMode: $('view-mode'),
+  search: $('search'),
+  searchCount: $('search-count'),
+  btnTs: $('btn-ts'),
+  btnPause: $('btn-pause'),
+  btnClear: $('btn-clear'),
+  btnExport: $('btn-export'),
+
+  logBody: $('log-body'),
+  log: $('log'),
+  logEmpty: $('log-empty'),
+  jumpBottom: $('jump-bottom'),
+
+  composerTabs: $('composer-tabs'),
+  eol: $('eol'),
+  repeat: $('repeat'),
+  repeatMs: $('repeat-ms'),
+
+  sendMode: $('send-mode'),
+  input: $('input'),
+  btnSend: $('btn-send'),
+  inputInfo: $('input-info'),
+  sendState: $('send-state'),
+  sendChecksum: $('send-checksum'),
+
+  quickList: $('quick-list'),
+  quickName: $('quick-name'),
+  quickBody: $('quick-body'),
+  quickMode: $('quick-mode'),
+  btnQuickAdd: $('btn-quick-add'),
+
+  sbPort: $('sb-port'),
+  sbCfg: $('sb-cfg'),
+  sbMsg: $('sb-msg'),
+  sbUa: $('sb-ua'),
+};
+
+const config = {
+  baud: '115200',
+  dataBits: '8',
+  parity: 'none',
+  stopBits: '1',
+  flow: 'none',
+  eol: '\r\n',
+  repeatMs: '1000',
+  theme: 'dark',
+  uiScale: 100,
+  showTs: true,
+  viewMode: 'hex',
+};
+
+let currentTheme = 'dark';
+let currentScale = 100;
+let paused = false;
+let wasOpen = false;
+
+function escapeHtml(str) {
+  return String(str).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+}
+
+function setStatus(message, isError = false) {
+  el.sbMsg.textContent = message;
+  el.sbMsg.style.color = isError ? 'var(--danger)' : '';
+}
+
+/* ---------------- 日志与串口 ---------------- */
+
+const logview = new LogView({ list: el.log, body: el.logBody, empty: el.logEmpty });
+
+const manager = new SerialManager({
+  onFrame: (bytes, dir) => logview.add(dir, bytes, new Date()),
+  onState: (state, info) => handleState(state, info),
+  onError: (message) => {
+    setStatus(message, true);
+    logview.addSystem(message);
+  },
+  onDeviceChange: () => refreshPortList(),
+});
+
+const sender = new SendPanel({
+  dom: {
+    input: el.input,
+    btnSend: el.btnSend,
+    sendMode: el.sendMode,
+    eol: el.eol,
+    repeat: el.repeat,
+    repeatMs: el.repeatMs,
+    checksum: el.sendChecksum,
+    inputInfo: el.inputInfo,
+    sendState: el.sendState,
+    quickList: el.quickList,
+    quickName: el.quickName,
+    quickBody: el.quickBody,
+    quickMode: el.quickMode,
+    btnQuickAdd: el.btnQuickAdd,
+  },
+  onSend: (bytes) => manager.send(bytes),
+});
+
+/* ---------------- 连接状态 ---------------- */
+
+function parityLetter(p) {
+  return ({ none: 'N', even: 'E', odd: 'O' }[p] || 'N');
+}
+
+function cfgLabel() {
+  const cfg = readConfig();
+  return `${cfg.baudRate} ${cfg.dataBits}-${parityLetter(cfg.parity)}-${cfg.stopBits}`;
+}
+
+function readConfig() {
+  const baud = Number(el.baud.value);
+  return {
+    baudRate: Number.isFinite(baud) && baud >= 300 ? Math.round(baud) : 115200,
+    dataBits: Number(el.dataBits.value) === 7 ? 7 : 8,
+    stopBits: Number(el.stopBits.value) === 2 ? 2 : 1,
+    parity: ['none', 'even', 'odd'].includes(el.parity.value) ? el.parity.value : 'none',
+    flowControl: el.flow.value === 'hardware' ? 'hardware' : 'none',
+  };
+}
+
+function setConnectButton(mode) {
+  const use = el.btnConnect.querySelector('use');
+  if (mode === 'open') {
+    el.btnConnect.className = 'btn danger wide';
+    el.btnConnectText.textContent = '断开连接';
+    use.setAttribute('href', '#i-unplug');
+    el.btnConnect.disabled = false;
+  } else if (mode === 'connecting') {
+    el.btnConnect.className = 'btn primary wide';
+    el.btnConnectText.textContent = '连接中…';
+    use.setAttribute('href', '#i-plug');
+    el.btnConnect.disabled = true;
+  } else if (mode === 'closing') {
+    el.btnConnect.className = 'btn danger wide';
+    el.btnConnectText.textContent = '断开中…';
+    use.setAttribute('href', '#i-unplug');
+    el.btnConnect.disabled = true;
+  } else {
+    el.btnConnect.className = 'btn primary wide';
+    el.btnConnectText.textContent = '连接串口';
+    use.setAttribute('href', '#i-plug');
+    el.btnConnect.disabled = manager.backend === 'none';
+  }
+}
+
+function handleState(state, info = {}) {
+  const open = state === 'open';
+
+  el.portPill.dataset.state = open ? (info.mock ? 'mock' : 'open') : state === 'connecting' ? 'connecting' : 'idle';
+  el.portLabel.textContent = open ? (info.mock ? '模拟设备' : '已连接') : state === 'connecting' ? '连接中…' : '未连接';
+  el.connBadge.textContent = open ? (info.mock ? '模拟中' : '已连接') : state === 'connecting' ? '连接中' : '未连接';
+  el.connBadge.classList.toggle('live', open);
+  el.flowPill.textContent = cfgLabel();
+  el.sbCfg.textContent = cfgLabel();
+  el.sbPort.textContent = `串口:${open ? info.label || manager.label : '未连接'}`;
+
+  setConnectButton(open ? 'open' : state);
+  el.portSelect.disabled = open || state === 'connecting';
+  el.btnRefreshPorts.disabled = open || state === 'connecting';
+  el.dtr.disabled = !(open && !info.mock);
+  el.rts.disabled = !(open && !info.mock);
+  if (!open) {
+    el.dtr.checked = false;
+    el.rts.checked = false;
+  }
+
+  sender.setConnected(open);
+  el.btnMock.disabled = open && !info.mock;
+  el.btnMockText.textContent = open && info.mock ? '停止模拟' : open ? '真实串口占用中' : '启动模拟设备';
+  el.btnMock.classList.toggle('danger', open && Boolean(info.mock));
+
+  if (open) {
+    wasOpen = true;
+    logview.addSystem(`已连接 · ${info.label || manager.label} · ${cfgLabel()}`);
+    setStatus(`已连接 ${info.label || manager.label}`);
+    if (!info.mock) el.input.focus();
+  } else if (state === 'idle' && wasOpen) {
+    wasOpen = false;
+    logview.addSystem('连接已断开');
+    setStatus('连接已断开');
+  }
+
+  if (open && info.mock) setStatus('模拟设备已启动,发送 AT / HELP 试试');
+}
+
+async function refreshPortList() {
+  let ports = [];
+  try {
+    ports = await manager.refreshPorts();
+  } catch {
+    el.connHint.textContent = '读取已授权端口失败,点「连接串口」重试。';
+  }
+  const prev = el.portSelect.value;
+  const bridge = manager.backend === 'bridge';
+  const opts = [];
+
+  if (bridge) {
+    // 本地桥接直接列出系统串口,点选即连,不需要授权弹框
+    if (!ports.length) opts.push('<option value="none">未发现串口设备</option>');
+    ports.forEach((port, i) => {
+      opts.push(`<option value="${i}">${escapeHtml(SerialManager.describePort(port, i))}</option>`);
+    });
+  } else {
+    opts.push(ports.length
+      ? '<option value="new">选择新串口设备…</option>'
+      : '<option value="new">点此选择设备…</option>');
+    ports.forEach((port, i) => {
+      opts.push(`<option value="${i}">${escapeHtml(SerialManager.describePort(port, i))}</option>`);
+    });
+  }
+  el.portSelect.innerHTML = opts.join('');
+
+  const keepable = [...el.portSelect.options].some((o) => o.value === prev);
+  if (ports.length && keepable) el.portSelect.value = prev;
+  else if (ports.length) el.portSelect.value = '0';
+
+  el.btnConnect.disabled = manager.backend === 'none';
+
+  if (manager.backend === 'none') {
+    el.connHint.textContent = '当前浏览器不支持 Web Serial,可先用模拟设备体验。';
+  } else if (bridge) {
+    el.connHint.textContent = ports.length
+      ? `本地桥接已列出 ${ports.length} 个系统串口,选好后点「连接串口」。`
+      : '未发现串口设备,检查 USB 连接与驱动后点右上角刷新。';
+  } else if (ports.length) {
+    el.connHint.textContent = `发现 ${ports.length} 个已授权端口,可直接连接。`;
+  } else {
+    el.connHint.textContent = '尚未授权端口,点「连接串口」在弹出的选择框里勾选设备。';
+  }
+}
+
+/** 把 Web Serial 的异常翻译成可执行的提示:多数失败是权限、占用或未选设备。 */
+function describeConnectError(err) {
+  switch (err?.name) {
+    case 'NotFoundError':
+      return '未选择设备(选择框已关闭)';
+    case 'SecurityError':
+      return '浏览器拦截了串口权限:请用 http://127.0.0.1 或 https 打开本页';
+    case 'NetworkError':
+      return '串口打开失败:设备可能已被其他程序占用';
+    case 'InvalidStateError':
+      return '串口已处于打开状态,请先关闭占用它的程序';
+    case 'NotAllowedError':
+      return '需要用户点击才能申请串口权限';
+    default:
+      return err?.message || '连接失败';
+  }
+}
+
+async function toggleConnect() {
+  if (manager.state === 'open') {
+    await manager.disconnect();
+    return;
+  }
+  if (manager.state !== 'idle') return;
+
+  const cfg = readConfig();
+  let port = null;
+  const choice = el.portSelect.value;
+  if (choice === 'none') {
+    setStatus('没有可用的串口设备', true);
+    return;
+  }
+  if (choice !== 'new') {
+    await manager.refreshPorts();
+    port = manager.granted[Number(choice)] || null;
+    if (!port) {
+      setStatus('端口已失效,请重新选择', true);
+      return;
+    }
+  }
+
+  try {
+    await manager.connect({ ...cfg, port });
+  } catch (err) {
+    const msg = describeConnectError(err);
+    setStatus(msg, true);
+    logview.addSystem(msg);
+  }
+}
+
+async function toggleMock() {
+  if (manager.state === 'open') {
+    await manager.disconnect();
+    return;
+  }
+  if (manager.state !== 'idle') return;
+  try {
+    await manager.connect({ mock: true });
+  } catch (err) {
+    setStatus(err?.message || '模拟设备启动失败', true);
+  }
+}
+
+/* ---------------- 统计与速率图 ---------------- */
+
+const chart = {
+  rx: new Array(64).fill(0),
+  tx: new Array(64).fill(0),
+  lastRx: 0,
+  lastTx: 0,
+};
+
+function drawChart() {
+  const canvas = el.rateChart;
+  const rect = canvas.getBoundingClientRect();
+  if (!rect.width) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = rect.width;
+  const h = rect.height;
+  if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+  }
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+
+  const css = getComputedStyle(document.documentElement);
+  const cRx = css.getPropertyValue('--accent').trim() || '#35d39a';
+  const cTx = css.getPropertyValue('--accent-2').trim() || '#4ea8ff';
+  const cGrid = css.getPropertyValue('--line-soft').trim() || '#171e29';
+  const cRxTop = css.getPropertyValue('--chart-rx-top').trim() || 'rgba(53,211,154,.20)';
+  const cRxBottom = css.getPropertyValue('--chart-rx-bottom').trim() || 'rgba(53,211,154,0)';
+  const cTxTop = css.getPropertyValue('--chart-tx-top').trim() || 'rgba(78,168,255,.18)';
+  const cTxBottom = css.getPropertyValue('--chart-tx-bottom').trim() || 'rgba(78,168,255,0)';
+
+  ctx.strokeStyle = cGrid;
+  ctx.lineWidth = 1;
+  for (let i = 1; i <= 2; i += 1) {
+    const y = 4 + (h - 8) * (i / 3);
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(w, y);
+    ctx.stroke();
+  }
+
+  const peak = Math.max(32, ...chart.rx, ...chart.tx);
+  const n = chart.rx.length;
+
+  const plot = (values, color, top, bottom) => {
+    ctx.beginPath();
+    ctx.moveTo(0, h);
+    for (let i = 0; i < n; i += 1) {
+      ctx.lineTo((i / (n - 1)) * w, h - 4 - (values[i] / peak) * (h - 12));
+    }
+    ctx.lineTo(w, h);
+    ctx.closePath();
+    const grad = ctx.createLinearGradient(0, 0, 0, h);
+    grad.addColorStop(0, top);
+    grad.addColorStop(1, bottom);
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    ctx.beginPath();
+    for (let i = 0; i < n; i += 1) {
+      const x = (i / (n - 1)) * w;
+      const y = h - 4 - (values[i] / peak) * (h - 12);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  };
+
+  plot(chart.rx, cRx, cRxTop, cRxBottom);
+  plot(chart.tx, cTx, cTxTop, cTxBottom);
+}
+
+setInterval(() => {
+  const drx = Math.max(0, manager.rxBytes - chart.lastRx);
+  const dtx = Math.max(0, manager.txBytes - chart.lastTx);
+  chart.lastRx = manager.rxBytes;
+  chart.lastTx = manager.txBytes;
+  chart.rx.push(drx);
+  chart.rx.shift();
+  chart.tx.push(dtx);
+  chart.tx.shift();
+  drawChart();
+  el.rateBadge.textContent = `${formatBytes(drx + dtx)}/s`;
+}, 1000);
+
+setInterval(() => {
+  el.mRx.textContent = formatBytes(manager.rxBytes);
+  el.mTx.textContent = formatBytes(manager.txBytes);
+  el.mFrames.textContent = String(manager.rxFrames);
+  el.mUptime.textContent = formatDuration(manager.startedAt ? Date.now() - manager.startedAt : 0);
+}, 400);
+
+/* ---------------- 日志工具条 ---------------- */
+
+el.viewMode.addEventListener('click', (event) => {
+  const btn = event.target.closest('[data-mode]');
+  if (!btn) return;
+  for (const b of el.viewMode.querySelectorAll('[data-mode]')) b.classList.toggle('active', b === btn);
+  logview.setMode(btn.dataset.mode);
+  saveForm();
+});
+
+el.search.addEventListener('input', () => {
+  const { matched, total } = logview.filter(el.search.value);
+  el.searchCount.textContent = el.search.value.trim() ? `${matched}/${total}` : '';
+});
+
+el.btnTs.addEventListener('click', () => {
+  const on = el.btnTs.classList.toggle('active');
+  logview.setShowTs(on);
+  saveForm();
+});
+
+function togglePause() {
+  paused = !paused;
+  logview.setPaused(paused);
+  el.btnPause.dataset.on = String(paused);
+  el.btnPause.querySelector('use').setAttribute('href', paused ? '#i-play' : '#i-pause');
+  el.btnPause.querySelector('span').textContent = paused ? '继续' : '暂停';
+  setStatus(paused ? '已暂停刷新' : '已恢复刷新');
+}
+
+el.btnPause.addEventListener('click', togglePause);
+el.btnClear.addEventListener('click', () => {
+  logview.clear();
+  setStatus('日志已清空');
+});
+
+el.btnExport.addEventListener('click', () => {
+  const text = logview.exportText({ port: manager.label || '未连接', config: cfgLabel() });
+  const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  const d = new Date();
+  const pad = (v) => String(v).padStart(2, '0');
+  a.href = url;
+  a.download = `serial-log-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-`
+    + `${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}.txt`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+  setStatus(`已导出 ${logview.entries.length} 帧日志`);
+});
+
+el.logBody.addEventListener('scroll', () => {
+  const far = el.logBody.scrollHeight - el.logBody.scrollTop - el.logBody.clientHeight > 120;
+  el.jumpBottom.classList.toggle('hidden', !far);
+}, { passive: true });
+
+el.jumpBottom.addEventListener('click', () => {
+  logview.scrollToBottom();
+  el.jumpBottom.classList.add('hidden');
+});
+
+/* ---------------- 表单与连接 ---------------- */
+
+el.btnConnect.addEventListener('click', toggleConnect);
+el.btnMock.addEventListener('click', toggleMock);
+el.btnRefreshPorts.addEventListener('click', () => {
+  refreshPortList();
+  setStatus('端口列表已刷新');
+});
+
+for (const node of [el.baud, el.dataBits, el.parity, el.stopBits, el.flow]) {
+  node.addEventListener('change', () => {
+    el.flowPill.textContent = cfgLabel();
+    el.sbCfg.textContent = cfgLabel();
+    saveForm();
+  });
+}
+
+el.baud.addEventListener('blur', () => {
+  const cfg = readConfig();
+  el.baud.value = String(cfg.baudRate);
+  saveForm();
+});
+
+el.dtr.addEventListener('change', () => manager.setSignals({ dtr: el.dtr.checked }));
+el.rts.addEventListener('change', () => manager.setSignals({ rts: el.rts.checked }));
+
+el.portSelect.addEventListener('change', () => {
+  if (el.portSelect.value === 'new') {
+    // 选中占位项等同于“选择设备”,直接进入授权流程,省掉再点一次连接
+    toggleConnect();
+  } else {
+    setStatus('端口已选择,点「连接串口」');
+  }
+});
+
+/* ---------------- 发送区标签 ---------------- */
+
+el.composerTabs.addEventListener('click', (event) => {
+  const tab = event.target.closest('[data-tab]');
+  if (!tab) return;
+  const name = tab.dataset.tab;
+  for (const t of el.composerTabs.querySelectorAll('[data-tab]')) t.classList.toggle('active', t === tab);
+  for (const panel of document.querySelectorAll('.panel[data-panel]')) {
+    panel.classList.toggle('hidden', panel.dataset.panel !== name);
+  }
+  if (name === 'quick') el.quickName.focus();
+});
+
+/* ---------------- 外观:主题与显示大小 ---------------- */
+
+function normalizeTheme(theme) {
+  return THEMES.some((item) => item.id === theme) ? theme : 'dark';
+}
+
+function normalizeScale(value) {
+  if (value === null || value === undefined || value === '') return 100;
+  const n = Number(value);
+  if (!Number.isFinite(n)) return 100;
+  const clamped = Math.min(SCALE_MAX, Math.max(SCALE_MIN, n));
+  return Math.round(clamped / SCALE_STEP) * SCALE_STEP;
+}
+
+function renderThemeOptions() {
+  el.themeGrid.innerHTML = THEMES.map((theme) => {
+    const { bg, panel, accent, accent2, txt } = theme.sw;
+    const swatch = `--sw-bg:${bg};--sw-panel:${panel};--sw-accent:${accent};--sw-accent2:${accent2};--sw-txt:${txt}`;
+    return `<button type="button" class="theme-card" data-theme-id="${theme.id}" aria-pressed="false" title="切换到${theme.name}" style="${swatch}">`
+      + '<span class="theme-prev" aria-hidden="true"><i class="tp-side"></i><i class="tp-main"><b class="tp-line"></b><b class="tp-line tp-short"></b><span class="tp-foot"><b class="f1"></b><b class="f2"></b></span></i></span>'
+      + `<span class="theme-name">${theme.name}</span></button>`;
+  }).join('');
+}
+
+function markActiveTheme(theme) {
+  for (const card of el.themeGrid.querySelectorAll('[data-theme-id]')) {
+    const active = card.dataset.themeId === theme;
+    card.classList.toggle('active', active);
+    card.setAttribute('aria-pressed', String(active));
+  }
+}
+
+function applyTheme(theme, persist = true) {
+  currentTheme = normalizeTheme(theme);
+  document.documentElement.dataset.theme = currentTheme;
+  markActiveTheme(currentTheme);
+  drawChart();
+  if (persist) saveForm();
+}
+
+// CSS zoom 只改视觉尺寸,媒体查询仍按未缩放视口判断;用等效布局宽度自己打标记驱动紧凑布局。
+function updateResponsiveLayout() {
+  const root = document.documentElement;
+  const zoom = currentScale / 100;
+  const layoutWidth = window.innerWidth / zoom;
+  const layoutHeight = window.innerHeight / zoom;
+  // 视口单位不感知 CSS zoom,把等效布局尺寸交给 CSS,弹层/侧栏高度才不会被二次放大
+  root.style.setProperty('--layout-w', `${layoutWidth}px`);
+  root.style.setProperty('--layout-h', `${layoutHeight}px`);
+  root.toggleAttribute('data-compact', layoutWidth <= 980);
+  root.toggleAttribute('data-xs', layoutWidth <= 620);
+  root.toggleAttribute('data-tight', layoutWidth <= 340);
+  root.toggleAttribute('data-tiny', layoutWidth <= 300);
+  root.toggleAttribute('data-nano', layoutWidth <= 220);
+}
+
+function applyScale(value, persist = true) {
+  currentScale = normalizeScale(value);
+  document.documentElement.style.zoom = String(currentScale / 100);
+  el.scaleRange.value = String(currentScale);
+  el.scaleRange.setAttribute('aria-valuetext', `${currentScale}%`);
+  el.scaleValue.textContent = `${currentScale}%`;
+  for (const btn of el.scalePresets.querySelectorAll('[data-scale]')) {
+    const active = Number(btn.dataset.scale) === currentScale;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  }
+  updateResponsiveLayout();
+  drawChart();
+  if (persist) saveForm();
+}
+
+function setAppearanceOpen(open) {
+  const hadFocus = !el.appearancePop.classList.contains('hidden') && el.appearancePop.contains(document.activeElement);
+  el.appearancePop.classList.toggle('hidden', !open);
+  el.btnAppearance.setAttribute('aria-expanded', String(open));
+  if (!open && hadFocus) el.btnAppearance.focus();
+}
+
+el.btnAppearance.addEventListener('click', () => {
+  setAppearanceOpen(el.appearancePop.classList.contains('hidden'));
+});
+el.themeGrid.addEventListener('click', (event) => {
+  const card = event.target.closest('[data-theme-id]');
+  if (card) applyTheme(card.dataset.themeId);
+});
+el.scaleRange.addEventListener('input', () => applyScale(el.scaleRange.value));
+el.scalePresets.addEventListener('click', (event) => {
+  const btn = event.target.closest('[data-scale]');
+  if (btn) applyScale(Number(btn.dataset.scale));
+});
+// 点面板外部任意位置收起;面板内的点击由上面各自的处理器负责
+document.addEventListener('click', (event) => {
+  if (!event.target.closest('.appearance-wrap')) setAppearanceOpen(false);
+});
+window.addEventListener('resize', updateResponsiveLayout);
+
+/* ---------------- 弹层 ---------------- */
+
+function openHelp() {
+  el.helpModal.classList.remove('hidden');
+}
+function closeHelp() {
+  el.helpModal.classList.add('hidden');
+}
+el.btnHelp.addEventListener('click', openHelp);
+el.btnHelpClose.addEventListener('click', closeHelp);
+el.helpModal.addEventListener('click', (event) => {
+  if (event.target === el.helpModal) closeHelp();
+});
+
+/* ---------------- 持久化 ---------------- */
+
+function saveForm() {
+  try {
+    localStorage.setItem(CFG_KEY, JSON.stringify({
+      baud: el.baud.value,
+      dataBits: el.dataBits.value,
+      parity: el.parity.value,
+      stopBits: el.stopBits.value,
+      flow: el.flow.value,
+      eol: el.eol.value,
+      repeatMs: el.repeatMs.value,
+      theme: currentTheme,
+      uiScale: currentScale,
+      showTs: el.btnTs.classList.contains('active'),
+      viewMode: logview.mode,
+    }));
+  } catch {
+    /* 存储不可用时忽略 */
+  }
+}
+
+function restoreForm() {
+  let saved = {};
+  try {
+    saved = JSON.parse(localStorage.getItem(CFG_KEY) || '{}') || {};
+  } catch {
+    saved = {};
+  }
+  Object.assign(config, saved);
+
+  el.baud.value = config.baud || '115200';
+  el.dataBits.value = String(config.dataBits) === '7' ? '7' : '8';
+  el.parity.value = ['none', 'even', 'odd'].includes(config.parity) ? config.parity : 'none';
+  el.stopBits.value = String(config.stopBits) === '2' ? '2' : '1';
+  el.flow.value = config.flow === 'hardware' ? 'hardware' : 'none';
+  el.repeatMs.value = config.repeatMs || '1000';
+
+  if (config.eol !== undefined) el.eol.value = config.eol;
+  if (!el.eol.value && config.eol !== '') el.eol.value = '\r\n';
+
+  const savedTheme = THEMES.some((item) => item.id === config.theme) ? config.theme : null;
+  const theme = savedTheme || (window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+  // 恢复阶段不写回,避免用尚未还原完成的表单值覆盖已保存配置
+  applyTheme(theme, false);
+  applyScale(config.uiScale, false);
+
+  const showTs = config.showTs !== false;
+  el.btnTs.classList.toggle('active', showTs);
+  logview.setShowTs(showTs);
+
+  const mode = config.viewMode === 'ascii' ? 'ascii' : 'hex';
+  logview.setMode(mode);
+  for (const b of el.viewMode.querySelectorAll('[data-mode]')) b.classList.toggle('active', b.dataset.mode === mode);
+}
+
+/* ---------------- 快捷键 ---------------- */
+
+document.addEventListener('keydown', (event) => {
+  const mod = event.ctrlKey || event.metaKey;
+  const key = event.key.toLowerCase();
+  if (mod && key === 'k') {
+    event.preventDefault();
+    logview.clear();
+    setStatus('日志已清空');
+  } else if (mod && key === 'p') {
+    event.preventDefault();
+    togglePause();
+  } else if (event.key === 'Escape') {
+    if (!el.appearancePop.classList.contains('hidden')) setAppearanceOpen(false);
+    else if (!el.helpModal.classList.contains('hidden')) closeHelp();
+    else if (manager.state === 'open') manager.disconnect();
+  }
+});
+
+/* ---------------- 初始化 ---------------- */
+
+const ua = navigator.userAgent.match(/(Edg|Chrome|Firefox|Safari)\/(\d+)/);
+el.sbUa.textContent = ua ? `${ua[1]} ${ua[2]}` : 'Chromium';
+
+renderThemeOptions();
+restoreForm();
+setConnectButton('idle');
+// 后端要探测过才知道能不能连:本地桥接可用时,没有 navigator.serial 也不算不可用
+refreshPortList().then(() => {
+  el.portSelect.disabled = manager.backend === 'none';
+  setStatus('就绪');
+});
+
+if (window.ResizeObserver) {
+  new ResizeObserver(() => drawChart()).observe(el.rateChart);
+}
+drawChart();
+
+// 主脚本跑到这里说明模块加载与初始化都正常,内联诊断据此判断是否需要报错。
+window.__appReady = true;
+document.documentElement.dataset.appReady = '1';
+
+// ?demo=1 直接进入模拟设备,便于分享演示或做 UI 自检。
+if (new URLSearchParams(location.search).get('demo') === '1') {
+  manager.connect({ mock: true }).catch(() => {});
+}
+})();
+
+window.__appReady = true;
+document.documentElement.dataset.appReady = '1';
+</script>
+<!-- build:inline-js:end -->
+</body>
+</html>

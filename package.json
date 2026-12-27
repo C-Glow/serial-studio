@@ -1,0 +1,12 @@
+{
+  "name": "serial-studio",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "现代串口调试工作台(Web Serial)",
+  "scripts": {
+    "start": "python serve.py",
+    "serve": "python serve.py --no-browser",
+    "test": "node test/smoke.mjs"
+  }
+}
