@@ -1,0 +1,31 @@
+# 当前仅面向 Windows x64 构建
+appId: com.serialstudio.app
+productName: Serial Studio
+directories:
+  output: dist
+  buildResources: build
+# 前端与 Python 后端已打进 extraResources 的后端 exe，asar 内只需主进程代码
+files:
+  - electron/**/*
+  - package.json
+asar: true
+extraResources:
+  - from: backend-dist/serial-studio-backend.exe
+    to: backend/serial-studio-backend.exe
+win:
+  icon: build/icon.ico
+  target:
+    - target: nsis
+      arch: [x64]
+    - target: portable
+      arch: [x64]
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Serial Studio
+  uninstallDisplayName: Serial Studio
+  artifactName: SerialStudio-Setup-${version}.exe
+portable:
+  artifactName: SerialStudio-Portable-${version}.exe

@@ -3,3 +3,8 @@ __pycache__/
 node_modules/
 .DS_Store
 *.log
+backend-dist/
+.pyinstaller-work/
+.pyinstaller-webview2-work/
+dist/
+dist-webview2/

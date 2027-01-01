@@ -19,6 +19,84 @@ npm start
 
 没硬件也能体验:打开 <http://127.0.0.1:8787/?demo=1>,或点左侧「启动模拟设备」。模拟器支持 `AT` `ATI` `VER` `STAT` `RESET` `LED` `HELP` 七条命令,并每 3 秒主动上报一行温度/电压/RSSI。
 
+## 桌面版（WebView2，推荐）
+
+桌面版默认推荐「系统自带 Edge WebView2 + 进程内本地后端」：用 `pywebview` 调系统 WebView2 内核开原生独立窗口，后端直接在本进程内启动 `serve.py` 的 HTTP/WebSocket 服务（不开 Python 子进程，也不随包分发 Chromium）。串口（pyserial）、蓝牙 BLE（bleak）逻辑与浏览器版完全一致；配置写入 `%APPDATA%\Serial Studio\config.json`（卸载后用户配置目录默认保留；单独跑 `python serve.py` 仍是项目根目录 `config.json`），localStorage 持久化目录为 `%APPDATA%\Serial Studio\webview2`（本地固定优先端口 `18753–18762`，被占用时自动退回随机端口）。
+
+系统要求：Windows 10/11 且已安装 Microsoft WebView2 Runtime（Win11 与近年 Win10 一般已自带，本机已验证；若缺失可安装微软官方 WebView2 Runtime Evergreen 引导包，或改用下方 Electron 方案，不依赖系统 WebView2）。
+
+### 直接拿安装包 / 单文件版
+
+在 `dist-webview2/` 下（已构建时，实测仅 12.9–13.0 MB，比 Electron 版小约 90%）：
+- `SerialStudio-WebView2-Setup-1.0.0.exe`（12.94 MB）：NSIS 安装包，默认装到 `%LOCALAPPDATA%\Programs\Serial Studio`（免管理员权限），也可改安装目录，自动建开始菜单和桌面快捷方式，带卸载程序（「设置-应用」列表可见）
+- `SerialStudio-WebView2-1.0.0.exe`（13.03 MB）：免安装单文件 exe，拷到任意目录双击即用（首次运行自解压 Python 运行库到临时目录）
+
+### 开发与自行打包
+
+```bash
+# 1. 安装 Python 依赖（串口 + BLE + pywebview + 打包器；pythonnet 随 pywebview 自动安装）
+py -3.12 -m pip install pyserial bleak pywebview pyinstaller
+
+# 2. 开发直接起窗口（改前端 JS 后先 node build.mjs 同步 index.html 内联脚本）
+node build.mjs
+py -3.12 desktop.py        # 或 npm run webview:dev（需 PATH 中 python 指向真实解释器）
+# 需要 WebView2 开发者工具时：SERIAL_STUDIO_DEBUG=1 py -3.12 desktop.py
+
+# 3. 一键打包单文件 exe + NSIS 安装包到 dist-webview2/
+npm run dist:webview
+# 只打单文件 exe（不调用 makensis）：
+npm run dist:webview:only-exe
+# 端到端测试（需先打包）：验证页面渲染、HTTP/WS 桥、localStorage 持久化、关窗退出、NSIS 静默装卸
+npm run test:webview
+```
+
+打包说明：
+- `scripts/build-webview2.mjs` 内部先跑 `node build.mjs`，再用 PyInstaller `--onefile --windowed` 把 `desktop.py` 与前端静态资源、`icon.ico` 打成单文件（产物在 `dist-webview2/`）。
+- 安装包通过本机 NSIS 的 `makensis.exe` 生成（脚本会依次查找环境变量 `MAKENSIS`、PATH、以及 electron-builder 缓存目录中的 makensis；找不到时只产出免安装单文件 exe 并提示跳过安装包）。也可通过环境变量 `MAKENSIS=<makensis.exe 路径>` 显式指定。
+- 安装包与 exe 均未做代码签名，首次运行可能触发 Windows SmartScreen 提示（属未签名软件的常见现象）。
+
+## 桌面版（Electron 备选方案）
+
+若目标机器没有 WebView2 Runtime、或希望完全自包含 Chromium 运行时，可改用 Electron 方案：「Electron 窗口壳 + 内嵌 Python 后端子进程」，前端从 `http://127.0.0.1:<随机端口>/` 加载，串口与蓝牙逻辑同样复用。配置同样写到 `%APPDATA%\Serial Studio\config.json`。代价是包体约 115–126 MB（自带整套 Chromium）。
+
+### Electron 产物（`dist/` 目录）
+
+在 `dist/` 下（已构建时）：
+- `SerialStudio-Setup-1.0.0.exe`：NSIS 安装包，可选安装目录，自动创建开始菜单和桌面快捷方式，带卸载程序
+- `SerialStudio-Portable-1.0.0.exe`：免安装单文件版，双击即开独立桌面窗口（首次运行会自解压到临时目录，启动稍慢几秒）
+
+### 从源码构建 Electron 版
+
+环境要求：Node 18+、Python 3.12（本机推荐用 `py -3.12`，避开 WindowsApps 的 `python` 占位 stub）。
+
+```bash
+# 1. 安装 Python 依赖（串口 + BLE + 打包器）
+py -3.12 -m pip install pyserial bleak pyinstaller
+
+# 2. 安装 Electron 与 electron-builder（国内网络建议先配镜像加速二进制下载）
+npm install
+# 若 Electron 二进制下载慢/失败，可执行（默认 npmmirror 镜像）：
+npm run setup:electron
+# electron-builder 下载 Electron/NSIS 慢时，打包前可设镜像（PowerShell）：
+# $env:ELECTRON_MIRROR="https://npmmirror.com/mirrors/electron/"
+
+# 3. 开发调试：Electron 窗口默认用 Python 源码跑 serve.py（避免改代码后旧后端 exe 静默遮蔽）
+#    解释器优先选 VIRTUAL_ENV / 项目 .venv / py -3.12 中已装 pyserial+bleak 的环境
+#    如需测试预打包后端：PowerShell 下 $env:SERIAL_STUDIO_DEV_PREBUILT="1"
+npm run electron:dev
+
+# 4. 一键产出 NSIS 安装包 + Portable 单文件到 dist/
+#    内部会先执行 node build.mjs 和 PyInstaller 打后端 exe 到 backend-dist/，再执行 electron-builder
+npm run dist
+# 也可只打其中一种：npm run dist:nsis 或 npm run dist:portable
+```
+
+说明：
+- `npm run electron:dev` 由 `scripts/electron-dev.mjs` 启动，会自动清除终端里可能存在的 `ELECTRON_RUN_AS_NODE` 环境变量；若绕过脚本直接敲 `electron .`，在注入了 `ELECTRON_RUN_AS_NODE=1` 的终端里需先手动清除（PowerShell：`Remove-Item Env:ELECTRON_RUN_AS_NODE`；bash：`unset ELECTRON_RUN_AS_NODE`）。
+- 开发模式下后端配置写到 Electron 的 `userData`（`%APPDATA%\Serial Studio\config.json`），不污染项目根目录的 `config.json`；单独运行 `python serve.py` 行为不变（仍写项目根目录 `config.json`）。
+- 桌面版当前仅支持 Windows x64（后端 PyInstaller 打包参数和 electron-builder target 均面向 win x64）。
+- 桌面链路测试：`npm run test:python`（Python 后端/BLE 单测）、`npm run test:electron`（Electron 正常启停 + 启动失败故障注入，不需要先打安装包）。
+
 ## 功能
 
 **连接**
@@ -84,6 +162,20 @@ serial-studio/
 │   ├── send.js         发送面板:构造载荷、历史、循环、快捷指令
 │   └── app.js          装配层:状态机、统计、图表、外观设置、快捷键
 ├── ble_bridge.py       BLE 桥接:bleak + /ws/ble(纯函数匹配/分包 + BleSession 会话)
+├── desktop.py          WebView2 桌面入口:进程内启动 serve.py + pywebview 原生窗口
+├── electron/
+│   └── main.cjs        Electron 主进程(备选):拉起后端子进程、开窗口、退出时清理进程树
+├── scripts/
+│   ├── build-webview2.mjs   WebView2 单文件 exe + NSIS 安装包一键打包脚本
+│   ├── installer-webview2.nsi  WebView2 版 NSIS 安装/卸载脚本
+│   ├── build-backend.mjs  PyInstaller 后端打包脚本(产出到 backend-dist/,Electron 用)
+│   ├── electron-dev.mjs   启动 Electron dev 并清除 ELECTRON_RUN_AS_NODE
+│   └── setup-electron.mjs 安装/修复 Electron 二进制(默认走 npmmirror 镜像)
+├── electron-builder.yml   electron-builder 配置(NSIS 安装包 + Portable,后端放 extraResources)
+├── build/icon.ico      Windows 应用图标
+├── backend-dist/       (构建产物,已 gitignore)后端 exe
+├── dist/               (构建产物,已 gitignore)Electron 安装包与 Portable
+├── dist-webview2/      (构建产物,已 gitignore)WebView2 单文件 exe 与 NSIS 安装包
 ├── test/smoke.mjs      format.js 断言(18 项)
 ├── test/ble_bridge_test.py   BLE 纯函数与 BleSession 单测(12 项,FakeBleakClient)
 ├── test/serial_ble_test.mjs  SerialManager BLE 通道单测(7 项,FakeWebSocket)
@@ -104,7 +196,7 @@ node build.mjs
 
 ```bash
 npm test                                  # 依次跑 node test/smoke.mjs 与 node test/serial_ble_test.mjs
-py -3.12 -m unittest test.ble_bridge_test -v
+py -3.12 -m unittest test.ble_bridge_test test.serve_packaging_test -v
 ```
 
 `smoke.mjs` 覆盖 HEX 解析的各种写法与报错、CRLF 归一、控制字符降级、非法 UTF-8 退化显示、`CRC16/Modbus` 标准校验值(`123456789` → `0x4B37`)、校验和字节序、字节格式化等(18 项);`serial_ble_test.mjs` 覆盖 BLE 连接握手、发送分包通道隔离、切换特征回执与错误、通知切帧、被动/主动断开、扫描与后端探测(7 项);`ble_bridge_test.py` 覆盖 UUID 归一、端点匹配、MTU 分包、扫描结果归一与 `BleSession` 连接/配置/写入/断连(12 项,不依赖真实蓝牙硬件)。

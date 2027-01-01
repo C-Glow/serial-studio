@@ -2,11 +2,29 @@
   "name": "serial-studio",
   "version": "1.0.0",
   "private": true,
+  "productName": "Serial Studio",
+  "main": "electron/main.cjs",
   "type": "module",
   "description": "现代串口调试工作台(Web Serial)",
   "scripts": {
     "start": "python serve.py",
     "serve": "python serve.py --no-browser",
-    "test": "node test/smoke.mjs && node test/serial_ble_test.mjs"
+    "test": "node test/smoke.mjs && node test/serial_ble_test.mjs",
+    "test:python": "py -3.12 -m unittest test.ble_bridge_test test.serve_packaging_test -v",
+    "test:electron": "node test/electron_startup_test.mjs",
+    "electron:dev": "node scripts/electron-dev.mjs",
+    "setup:electron": "node scripts/setup-electron.mjs",
+    "build:backend": "node scripts/build-backend.mjs",
+    "dist": "npm run build:backend && electron-builder --win",
+    "dist:nsis": "npm run build:backend && electron-builder --win nsis",
+    "dist:portable": "npm run build:backend && electron-builder --win portable",
+    "webview:dev": "python desktop.py",
+    "dist:webview": "node scripts/build-webview2.mjs",
+    "test:webview": "node test/webview2_desktop_test.mjs",
+    "dist:webview:only-exe": "node scripts/build-webview2.mjs --no-nsis"
+  },
+  "devDependencies": {
+    "electron": "45.8.3",
+    "electron-builder": "26.18.0"
   }
 }

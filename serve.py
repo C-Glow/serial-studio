@@ -19,7 +19,22 @@ import ble_bridge
 HOST = "127.0.0.1"
 DEFAULT_PORT = 8787
 ROOT = os.path.dirname(os.path.abspath(__file__))
-CONFIG_FILE = os.path.join(ROOT, "config.json")
+# PyInstaller 冻结后静态资源位于 _MEIPASS，而配置必须写到可持久保存的位置
+STATIC_ROOT = sys._MEIPASS if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS") else ROOT
+
+
+def default_config_file():
+    if os.environ.get("SERIAL_STUDIO_CONFIG"):
+        return os.environ["SERIAL_STUDIO_CONFIG"]
+    if getattr(sys, "frozen", False):
+        # 未传环境变量单独运行冻结后端时，也写到用户目录而非安装目录（可能无写权限）
+        base = os.environ.get("APPDATA") if os.name == "nt" else None
+        base = base or os.path.join(os.path.expanduser("~"), ".config")
+        return os.path.join(base, "Serial Studio", "config.json")
+    return os.path.join(ROOT, "config.json")
+
+
+CONFIG_FILE = default_config_file()
 MAX_CONFIG_BYTES = 64 * 1024
 MAX_CONFIG_DEPTH = 16
 CONFIG_LOCK = threading.Lock()
@@ -74,6 +89,7 @@ def write_config(payload):
     tmp = f"{CONFIG_FILE}.{os.getpid()}.{threading.get_ident()}.tmp"
     with CONFIG_LOCK:
         try:
+            os.makedirs(os.path.dirname(os.path.abspath(CONFIG_FILE)), exist_ok=True)
             with open(tmp, "wb") as f:
                 f.write(payload)
             os.replace(tmp, CONFIG_FILE)
@@ -90,7 +106,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
     def __init__(self, *args, **kwargs):
-        super().__init__(*args, directory=ROOT, **kwargs)
+        super().__init__(*args, directory=STATIC_ROOT, **kwargs)
 
     def end_headers(self):
         # 开发期禁用缓存,避免改完代码看不到效果
@@ -206,11 +222,14 @@ def main() -> int:
             httpd = Server((HOST, port), Handler)
             break
         except OSError:
-            port += 1
+            if args.port != 0:
+                port += 1
     else:
         print("没有可用端口,请用 --port 指定。")
         return 1
 
+    # 传入 --port 0 时由系统分配空闲端口，需从 socket 读取实际端口
+    port = httpd.server_address[1]
     url = f"http://{HOST}:{port}/"
     info = bridge.list_ports()
     if info["ok"]:
@@ -222,8 +241,8 @@ def main() -> int:
         print("蓝牙(BLE)桥接:已启用 (bleak)")
     else:
         print(f"蓝牙(BLE)桥接:未启用({ble_info['error']})")
-    print(f"Serial Studio 已启动: {url}")
-    print("按 Ctrl+C 停止。")
+    print(f"Serial Studio 已启动: {url}", flush=True)
+    print("按 Ctrl+C 停止。", flush=True)
     if not args.no_browser:
         threading.Timer(0.6, lambda: webbrowser.open(url)).start()
 
