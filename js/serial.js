@@ -16,6 +16,9 @@ export class SerialManager {
 
     this.state = 'idle'; // idle | connecting | open | closing
     this.mock = false;
+    this.transport = 'serial'; // serial | ble
+    this.ble = null; // { address, name, mtu, service, rxChar, txChar, services }
+    this._bleConfigWaiter = null;
     this.port = null;
     this.backend = ''; // '' 未探测 | webserial | bridge | none
     this._ws = null;
@@ -55,6 +58,47 @@ export class SerialManager {
     } catch {
       return null;
     }
+  }
+
+  /** 探测服务端 bleak 是否可用;不可达时返回 null。 */
+  static async probeBle() {
+    try {
+      const res = await fetch('/api/ble', { cache: 'no-store' });
+      if (!res.ok) return null;
+      const data = await res.json();
+      return data && typeof data.ok === 'boolean' ? data : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** 临时建一条 /ws/ble 会话执行 5 秒扫描,拿到设备列表后关闭。 */
+  static scanBle(timeoutSec = 5) {
+    return new Promise((resolve, reject) => {
+      const ws = new WebSocket(`ws://${location.host}/ws/ble`);
+      ws.binaryType = 'arraybuffer';
+      let settled = false;
+      const finish = (fn, value) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        try { ws.close(); } catch { /* 已关闭 */ }
+        fn(value);
+      };
+      const timer = setTimeout(() => finish(reject, new Error('蓝牙扫描超时,请确认桥接服务正常')), (timeoutSec + 8) * 1000);
+      ws.addEventListener('open', () => {
+        ws.send(JSON.stringify({ cmd: 'scan', timeout: timeoutSec }));
+      });
+      ws.addEventListener('message', (event) => {
+        if (typeof event.data !== 'string') return;
+        let msg;
+        try { msg = JSON.parse(event.data); } catch { return; }
+        if (msg.ev === 'devices') finish(resolve, msg.devices || []);
+        else if (msg.ev === 'error') finish(reject, new Error(msg.message || '蓝牙扫描失败'));
+      });
+      ws.addEventListener('close', () => finish(reject, new Error('蓝牙桥接连接中断')));
+      ws.addEventListener('error', () => finish(reject, new Error('无法连接蓝牙桥接服务')));
+    });
   }
 
   /**
@@ -147,11 +191,14 @@ export class SerialManager {
   async connect(options) {
     if (this.state === 'open' || this.state === 'connecting') return;
     this._closing = false;
+    this.transport = options.transport === 'ble' ? 'ble' : 'serial';
     this._setState('connecting', { label: options.mock ? '模拟设备' : '' });
 
     try {
       if (options.mock) {
         this._openMock();
+      } else if (this.transport === 'ble') {
+        await this._openBle(options);
       } else {
         await this._openHardware(options);
       }
@@ -252,14 +299,138 @@ export class SerialManager {
     this.label = this.label || item.label;
   }
 
-  _onBridgeClosed() {
+  /** 通过 /ws/ble 桥接连接 BLE GATT 并订阅 RX 特征。 */
+  async _openBle(options) {
+    if (!options.address) throw new Error('请先扫描并选择蓝牙设备');
+    await new Promise((resolve, reject) => {
+      const ws = new WebSocket(`ws://${location.host}/ws/ble`);
+      ws.binaryType = 'arraybuffer';
+      this._ws = ws;
+      let settled = false;
+      const timer = setTimeout(() => fail('蓝牙连接超时'), 35000);
+
+      const fail = (message) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (this._ws === ws) this._ws = null;
+        try { ws.close(); } catch { /* 已关闭 */ }
+        reject(new Error(message));
+      };
+
+      ws.addEventListener('open', () => {
+        ws.send(JSON.stringify({
+          cmd: 'connect',
+          address: options.address,
+          name: options.name || '',
+          service: options.bleService || '',
+          rxChar: options.bleRxChar || '',
+          txChar: options.bleTxChar || '',
+        }));
+      });
+      ws.addEventListener('message', (event) => {
+        if (this._ws !== ws) return;
+        if (typeof event.data !== 'string') {
+          this._ingest(new Uint8Array(event.data));
+          return;
+        }
+        let msg;
+        try { msg = JSON.parse(event.data); } catch { return; }
+        if (msg.ev === 'opened') {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          this.ble = {
+            address: msg.address || options.address,
+            name: msg.name || options.name || '',
+            mtu: msg.mtu || 23,
+            service: msg.service || null,
+            rxChar: msg.rxChar || null,
+            txChar: msg.txChar || null,
+            services: Array.isArray(msg.services) ? msg.services : [],
+          };
+          this.label = msg.label || `${this.ble.name || options.address} · BLE`;
+          resolve();
+        } else if (msg.ev === 'configured') {
+          const waiter = this._bleConfigWaiter;
+          // 超时或并发 error 后后端仍可能完成切换，始终以服务端回执同步本地状态
+          if (this.ble) {
+            Object.assign(this.ble, { service: msg.service, rxChar: msg.rxChar, txChar: msg.txChar });
+          }
+          if (waiter) {
+            clearTimeout(waiter.timer);
+            this._bleConfigWaiter = null;
+            waiter.resolve();
+          }
+        } else if (msg.ev === 'error') {
+          if (!settled) {
+            fail(msg.message || '蓝牙连接失败');
+          } else if (this._bleConfigWaiter && msg.cmd === 'config') {
+            const waiter = this._bleConfigWaiter;
+            clearTimeout(waiter.timer);
+            this._bleConfigWaiter = null;
+            waiter.reject(new Error(msg.message || '切换 BLE 特征失败'));
+          } else {
+            this.onError(msg.message || '蓝牙操作失败');
+          }
+        } else if (msg.ev === 'closed') {
+          if (!settled) fail('蓝牙连接已关闭');
+          else if (this.state === 'open' && !this._closing) this._onBridgeClosed('蓝牙连接已断开');
+        }
+      });
+      ws.addEventListener('close', () => {
+        if (!settled) { fail('蓝牙桥接连接中断'); return; }
+        if (this._ws !== ws) return;
+        if (this.state === 'open' && !this._closing) this._onBridgeClosed('蓝牙连接已断开');
+      });
+      ws.addEventListener('error', () => fail('无法连接蓝牙桥接服务'));
+    });
+    this.label = this.label || `${options.name || options.address} · BLE`;
+  }
+
+  /** 已连接时切换 GATT 订阅与写特征,不重连 GATT。 */
+  configureBle({ service, rxChar, txChar } = {}) {
+    if (this.state !== 'open' || this.transport !== 'ble') {
+      return Promise.reject(new Error('蓝牙未连接'));
+    }
+    if (!this._ws || this._ws.readyState !== WebSocket.OPEN) {
+      return Promise.reject(new Error('蓝牙未连接'));
+    }
+    if (this._bleConfigWaiter) {
+      const prev = this._bleConfigWaiter;
+      clearTimeout(prev.timer);
+      this._bleConfigWaiter = null;
+      prev.reject(new Error('已被新的切换取代'));
+    }
+    return new Promise((resolve, reject) => {
+      const waiter = { resolve, reject, timer: 0 };
+      waiter.timer = setTimeout(() => {
+        if (this._bleConfigWaiter === waiter) {
+          this._bleConfigWaiter = null;
+          reject(new Error('切换 BLE 特征超时'));
+        }
+      }, 8000);
+      this._bleConfigWaiter = waiter;
+      try {
+        this._ws.send(JSON.stringify({
+          cmd: 'config', service: service || '', rxChar: rxChar || '', txChar: txChar || '',
+        }));
+      } catch (err) {
+        clearTimeout(waiter.timer);
+        this._bleConfigWaiter = null;
+        reject(err);
+      }
+    });
+  }
+
+  _onBridgeClosed(message = '串口连接已断开') {
     if (this.state !== 'open') return;
     this._ws = null;
     this._closing = true;
     this._teardown().then(() => {
       this._closing = false;
       this._setState('idle');
-      this.onError('串口连接已断开');
+      this.onError(message);
     });
   }
 
@@ -297,6 +468,12 @@ export class SerialManager {
   }
 
   async _teardown() {
+    if (this._bleConfigWaiter) {
+      const waiter = this._bleConfigWaiter;
+      clearTimeout(waiter.timer);
+      this._bleConfigWaiter = null;
+      waiter.reject(new Error('蓝牙连接已断开'));
+    }
     if (this._ws) {
       const ws = this._ws;
       this._ws = null;
@@ -346,6 +523,8 @@ export class SerialManager {
       this.port = null;
     }
     this.mock = false;
+    this.ble = null;
+    this.transport = 'serial';
     this.label = '';
     this._frameChunks = [];
   }
@@ -364,6 +543,13 @@ export class SerialManager {
 
   async _writeNow(bytes) {
     if (this.state !== 'open') throw new Error('串口未连接');
+    if (!this.mock && this.transport === 'ble') {
+      if (!this._ws || this._ws.readyState !== WebSocket.OPEN) throw new Error('蓝牙未连接');
+      if (!this.ble || !this.ble.txChar) throw new Error('未选择 BLE 发送特征');
+      this._ws.send(bytes);
+      this._accountTx(bytes);
+      return;
+    }
     if (this.mock) {
       this._accountTx(bytes);
       this._mockReceive(bytes);
@@ -387,7 +573,7 @@ export class SerialManager {
   }
 
   async setSignals(signals) {
-    if (this.state !== 'open' || this.mock) return;
+    if (this.state !== 'open' || this.mock || this.transport === 'ble') return;
     if (this.backend === 'bridge') {
       if (this._ws && this._ws.readyState === WebSocket.OPEN) {
         this._ws.send(JSON.stringify({ cmd: 'signals', dtr: signals.dtr, rts: signals.rts }));
@@ -426,7 +612,7 @@ export class SerialManager {
 
   _setState(state, extra = {}) {
     this.state = state;
-    this.onState(state, { mock: this.mock, label: this.label, ...extra });
+    this.onState(state, { mock: this.mock, label: this.label, transport: this.transport, ...extra });
   }
 
   _describe(err) {

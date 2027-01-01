@@ -1,0 +1,18 @@
+{
+  "baud": "115200",
+  "dataBits": "8",
+  "parity": "none",
+  "stopBits": "1",
+  "flow": "none",
+  "eol": "\r\n",
+  "repeatMs": "1000",
+  "theme": "light",
+  "uiScale": 125,
+  "showTs": true,
+  "viewMode": "hex",
+  "transport": "ble",
+  "bleAddress": "",
+  "bleService": "",
+  "bleRxChar": "",
+  "bleTxChar": ""
+}

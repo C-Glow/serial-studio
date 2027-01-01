@@ -1,6 +1,6 @@
 # Serial Studio · 现代串口调试工作台
 
-基于 Web Serial API 的串口助手:零依赖、免安装、打开浏览器就能连板子。六套主题、界面 80%–200% 可调缩放,HEX 与 ASCII 双向视图,自带帧聚合、校验和、循环发送、快捷指令与速率曲线。
+基于 Web Serial API + 本地 Python 桥接的调试工作台:串口零配置即开即连,并支持蓝牙 BLE GATT 外设调试。六套主题(默认极光白昼 + 125% 显示大小)、界面 80%–200% 可调缩放,HEX 与 ASCII 双向视图,自带帧聚合、校验和、循环发送、快捷指令与速率曲线。
 
 ![界面](screenshot.png)
 
@@ -26,6 +26,9 @@ npm start
 - 波特率常用值 9600 → 2000000,数据位 7/8,校验 None/Even/Odd,停止位 1/1.5/2,流控 None/硬件/软件
 - DTR / RTS 手动置位,可做 ESP32 等板子的复位时序
 - 设备拔出自动断开并提示,不会卡在假连接状态
+- 连接方式支持「串口 / 蓝牙 BLE」一键切换,两套参数互不干扰
+- BLE 扫描附近设备(显示名称/MAC/RSSI),连接时自动匹配 NUS 等 GATT 服务;连接后可下拉切换 Service / Notify / Write 特征而无需重连
+- BLE 写入按链路 MTU 自动分包,通知数据复用 24ms 切帧、HEX/ASCII 视图、校验和、循环发送与快捷指令
 
 **接收**
 - HEX / ASCII 一键切换,同一份数据两种视图
@@ -48,7 +51,15 @@ npm start
 **外观**
 - 顶栏调色板按钮打开「外观」:暗夜极光 / 极光白昼 / 深海蓝调 / 星云紫 / 琥珀终端 / 樱粉晨光 六套主题,点选即时生效
 - 显示大小 80%–200%(5% 步进)滑块,另有 100% / 110% / 125% / 150% / 175% 预设;2K / 4K 屏建议 125%–175%
-- 主题与缩放保存在本地配置里,刷新后保持;窄窗口或高缩放下自动切换为紧凑布局
+- 开箱默认「极光白昼」亮色主题 + 125% 显示大小;主题、缩放、串口参数、行尾、循环间隔、时间戳与 HEX/ASCII 视图自动保存,刷新后保持;窄窗口或高缩放下自动切换为紧凑布局
+
+### 配置文件
+
+- 用 `python serve.py` 或 `启动.bat` 打开时,设置自动保存到项目根目录的 `config.json`(带缩进的 UTF-8 JSON,可手工编辑);同时写一份到浏览器 `localStorage` 作兜底
+- 每次修改先同步写 `localStorage` 并标记为待同步,约 200ms 防抖后写入 `config.json`,服务端确认成功才清除标记;网络错误、超时或 5xx 会自动退避重试(1s → 2s → 4s → 最长 8s)
+- 没有待同步修改时启动优先读 `config.json`;文件缺失、接口不可用或内容不是合法 JSON 对象时退回 `localStorage`,两者都没有才用内置默认值。若上次写盘被关闭页面打断,下次启动以待同步的本地副本为准并自动补写,不会被旧文件覆盖。手工改完文件刷新页面即可生效,无需清浏览器缓存
+- 损坏的配置文件不会导致页面崩溃,只读加载时也不会被覆盖;下一次在界面里改设置会用当前完整配置重写它
+- 字段:`baud`、`dataBits`、`parity`、`stopBits`、`flow`、`eol`、`repeatMs`、`theme`、`uiScale`、`showTs`、`viewMode`,以及 BLE 相关 `transport`(`"serial"` 默认 / `"ble"`)、`bleAddress`(默认 `""`)、`bleService`、`bleRxChar`、`bleTxChar`(三个 UUID 字符串,默认 `""`,连接成功且特征匹配时自动采用,不存在则回退自动匹配)。`theme` 可取 `dark` / `light` / `ocean` / `violet` / `amber` / `rose`,`uiScale` 范围 80–200;非法主题或越界缩放会在内存中归一到可用值
 
 ## 快捷键
 
@@ -68,12 +79,16 @@ serial-studio/
 ├── styles.css          设计令牌 + 六套主题 + 外观面板 + 响应式
 ├── js/
 │   ├── format.js       纯函数:HEX/ASCII 编解码、校验和、格式化
-│   ├── serial.js       Web Serial 封装 + 内置模拟设备
+│   ├── serial.js       Web Serial + /ws 串口桥 + /ws/ble 蓝牙通道 + 内置模拟设备
 │   ├── logview.js      日志视图:切帧渲染、过滤高亮、导出
 │   ├── send.js         发送面板:构造载荷、历史、循环、快捷指令
 │   └── app.js          装配层:状态机、统计、图表、外观设置、快捷键
+├── ble_bridge.py       BLE 桥接:bleak + /ws/ble(纯函数匹配/分包 + BleSession 会话)
 ├── test/smoke.mjs      format.js 断言(18 项)
-├── serve.py            零依赖静态服务器(仅监听 127.0.0.1)
+├── test/ble_bridge_test.py   BLE 纯函数与 BleSession 单测(12 项,FakeBleakClient)
+├── test/serial_ble_test.mjs  SerialManager BLE 通道单测(7 项,FakeWebSocket)
+├── config.json         用户设置(默认极光白昼 + 125%,可手工编辑)
+├── serve.py            本地服务器:静态文件 + /api/config + /api/ports + /api/ble + /ws + /ws/ble
 └── 启动.bat            Windows 一键启动
 ```
 
@@ -88,10 +103,13 @@ node build.mjs
 ## 测试
 
 ```bash
-node test/smoke.mjs
+npm test                                  # 依次跑 node test/smoke.mjs 与 node test/serial_ble_test.mjs
+py -3.12 -m unittest test.ble_bridge_test -v
 ```
 
-覆盖 HEX 解析的各种写法与报错、CRLF 归一、控制字符降级、非法 UTF-8 退化显示、`CRC16/Modbus` 标准校验值(`123456789` → `0x4B37`)、校验和字节序、字节格式化等。
+`smoke.mjs` 覆盖 HEX 解析的各种写法与报错、CRLF 归一、控制字符降级、非法 UTF-8 退化显示、`CRC16/Modbus` 标准校验值(`123456789` → `0x4B37`)、校验和字节序、字节格式化等(18 项);`serial_ble_test.mjs` 覆盖 BLE 连接握手、发送分包通道隔离、切换特征回执与错误、通知切帧、被动/主动断开、扫描与后端探测(7 项);`ble_bridge_test.py` 覆盖 UUID 归一、端点匹配、MTU 分包、扫描结果归一与 `BleSession` 连接/配置/写入/断连(12 项,不依赖真实蓝牙硬件)。
+
+注:`test/` 目录没有 `__init__.py`,Python 3.12 下 `unittest discover -s test` 不会收集用例,请用上面的模块路径命令运行。
 
 ## 两种串口后端
 
@@ -115,6 +133,22 @@ pip install pyserial
 注意一个 COM 口同一时间只能被一方占用:本地桥接连上后,串口助手、Arduino IDE、
 烧录工具再打开同一端口会报"拒绝访问"。
 
+## 蓝牙 (BLE) 调试
+
+BLE 由服务端 `ble_bridge.py` 通过可选依赖 `bleak` 实现,页面经 `/ws/ble` 与后端通信(二进制帧走原始收发,文本帧走 JSON 控制指令 `scan` / `connect` / `config` / `close`)。
+
+`bleak` 是可选依赖,不装也能正常用串口(界面切到蓝牙时会提示安装并禁用蓝牙按钮)。要装到**实际运行 `serve.py` 的那个 Python**:
+
+```bash
+# 推荐用 Python 3.12(Windows 下 WinRT 预编译包匹配最稳)
+py -3.12 -m pip install bleak
+# 用哪个 python 启动 serve.py,就用哪个 python -m pip install bleak
+```
+
+- 支持 BLE 4.0+ GATT 外设(如 Nordic NUS 透传 `6E400001-…`、HM-10/CC2541 等);经典蓝牙 SPP 虚拟出的 COM 口请用「串口」模式直接连,不走 BLE 面板
+- 使用步骤:连接方式选「蓝牙 BLE」→ 点右侧扫描按钮 → 下拉选设备 → 点「连接蓝牙」→ 自动选好服务/接收/发送特征(可在下拉框切换,免重连 GATT)→ 下方正常用 ASCII/HEX、行尾、校验和、循环与快捷指令发送。BLE 没有波特率与 DTR/RTS,对应控件自动隐藏或禁用
+- 行为说明:单包负载上限为 `MTU-3`(最小按 20 字节),超长发送自动分包顺序写出;同时支持无响应/有响应写时优先无响应写;纯 Notify 特征的设备可只收不发(接收与发送特征至少保留一个);偏好的 `bleAddress` 与服务/特征 UUID 随 `config.json` 保存,换设备或 UUID 不存在时自动回退匹配
+
 ## Web Serial 模式下端口列表为空?
 
 没有 pyserial 时会退回 Web Serial,它只显示**你授权过**的串口,不是系统里所有 COM 口 —— 这是权限模型,不是故障:
@@ -136,3 +170,5 @@ Get-CimInstance Win32_SerialPort | Select-Object DeviceID, Name
 - 数据位只开放 7 与 8:Web Serial 规范本身不支持 5/6 位
 - 硬件流控依赖驱动的 RTS/CTS 行为,部分 USB 转串口芯片会在驱动层忽略
 - 日志缓存在内存中,刷新页面即清空(快捷指令与发送历史例外,存在 localStorage)
+- BLE 仅支持 GATT 外设,不含经典蓝牙 SPP 直连(SPP 请走系统虚拟串口)
+- BLE 吞吐与单包长度受链路 MTU 与外设广播/连接间隔限制,不适用于要求固定波特率时序的场景

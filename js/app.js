@@ -7,6 +7,7 @@ import { SendPanel } from './send.js';
 import { formatBytes, formatDuration } from './format.js';
 
 const CFG_KEY = 'serial-studio:config';
+const CFG_PENDING_KEY = 'serial-studio:config-pending';
 
 /** 可选主题:sw 仅用于设置面板里的迷你预览,真实配色见 styles.css 的 html[data-theme=...] */
 const THEMES = [
@@ -39,6 +40,15 @@ const el = {
 
   portSelect: $('port-select'),
   btnRefreshPorts: $('btn-refresh-ports'),
+  transportMode: $('transport-mode'),
+  serialParams: $('serial-params'),
+  bleParams: $('ble-params'),
+  bleDevice: $('ble-device'),
+  btnBleScan: $('btn-ble-scan'),
+  bleService: $('ble-service'),
+  bleRxChar: $('ble-rx-char'),
+  bleTxChar: $('ble-tx-char'),
+  bleHint: $('ble-hint'),
   baud: $('baud'),
   dataBits: $('data-bits'),
   parity: $('parity'),
@@ -98,7 +108,7 @@ const el = {
   sbUa: $('sb-ua'),
 };
 
-const config = {
+const DEFAULT_CONFIG = Object.freeze({
   baud: '115200',
   dataBits: '8',
   parity: 'none',
@@ -106,16 +116,34 @@ const config = {
   flow: 'none',
   eol: '\r\n',
   repeatMs: '1000',
-  theme: 'dark',
-  uiScale: 100,
+  theme: 'light',
+  uiScale: 125,
   showTs: true,
   viewMode: 'hex',
-};
+  transport: 'serial',
+  bleAddress: '',
+  bleService: '',
+  bleRxChar: '',
+  bleTxChar: '',
+});
+const CONFIG_SAVE_DELAY = 200;
+const CONFIG_FETCH_TIMEOUT = 5000;
+const config = { ...DEFAULT_CONFIG };
 
-let currentTheme = 'dark';
-let currentScale = 100;
+let currentTheme = DEFAULT_CONFIG.theme;
+let currentScale = DEFAULT_CONFIG.uiScale;
+let configReady = false;
+let localPending = false;
+let localRev = 0;
+let configInFlight = false;
+let configRetries = 0;
+let saveTimer = 0;
 let paused = false;
 let wasOpen = false;
+let currentTransport = 'serial';
+let bleDevices = [];
+let bleAvailable = null;
+let bleScanning = false;
 
 function escapeHtml(str) {
   return String(str).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -167,6 +195,9 @@ function parityLetter(p) {
 }
 
 function cfgLabel() {
+  if ((manager.state === 'open' ? manager.transport : currentTransport) === 'ble') {
+    return manager.state === 'open' && manager.ble ? `BLE · MTU ${manager.ble.mtu}` : 'BLE GATT';
+  }
   const cfg = readConfig();
   return `${cfg.baudRate} ${cfg.dataBits}-${parityLetter(cfg.parity)}-${cfg.stopBits}`;
 }
@@ -201,14 +232,15 @@ function setConnectButton(mode) {
     el.btnConnect.disabled = true;
   } else {
     el.btnConnect.className = 'btn primary wide';
-    el.btnConnectText.textContent = '连接串口';
+    el.btnConnectText.textContent = currentTransport === 'ble' ? '连接蓝牙' : '连接串口';
     use.setAttribute('href', '#i-plug');
-    el.btnConnect.disabled = manager.backend === 'none';
+    el.btnConnect.disabled = currentTransport === 'ble' ? bleAvailable === false : manager.backend === 'none';
   }
 }
 
 function handleState(state, info = {}) {
   const open = state === 'open';
+  const isBle = (open ? info.transport : currentTransport) === 'ble';
 
   el.portPill.dataset.state = open ? (info.mock ? 'mock' : 'open') : state === 'connecting' ? 'connecting' : 'idle';
   el.portLabel.textContent = open ? (info.mock ? '模拟设备' : '已连接') : state === 'connecting' ? '连接中…' : '未连接';
@@ -216,13 +248,21 @@ function handleState(state, info = {}) {
   el.connBadge.classList.toggle('live', open);
   el.flowPill.textContent = cfgLabel();
   el.sbCfg.textContent = cfgLabel();
-  el.sbPort.textContent = `串口:${open ? info.label || manager.label : '未连接'}`;
+  el.sbPort.textContent = isBle
+    ? `蓝牙:${open ? info.label || manager.label : '未连接'}`
+    : `串口:${open ? info.label || manager.label : '未连接'}`;
 
   setConnectButton(open ? 'open' : state);
   el.portSelect.disabled = open || state === 'connecting';
   el.btnRefreshPorts.disabled = open || state === 'connecting';
-  el.dtr.disabled = !(open && !info.mock);
-  el.rts.disabled = !(open && !info.mock);
+  el.dtr.disabled = !(open && !info.mock && info.transport !== 'ble');
+  el.rts.disabled = !(open && !info.mock && info.transport !== 'ble');
+  const isBleOpenOrBusy = currentTransport === 'ble' && (open || state === 'connecting' || state === 'closing');
+  el.bleDevice.disabled = isBleOpenOrBusy;
+  el.btnBleScan.disabled = isBleOpenOrBusy || bleAvailable === false || bleScanning;
+  for (const b of el.transportMode.querySelectorAll('button')) b.disabled = state !== 'idle';
+  if (open && info.transport === 'ble') populateBleSelects(manager.ble);
+  else if (!open) resetBleSelects();
   if (!open) {
     el.dtr.checked = false;
     el.rts.checked = false;
@@ -252,7 +292,7 @@ async function refreshPortList() {
   try {
     ports = await manager.refreshPorts();
   } catch {
-    el.connHint.textContent = '读取已授权端口失败,点「连接串口」重试。';
+    if (currentTransport === 'serial') el.connHint.textContent = '读取已授权端口失败,点「连接串口」重试。';
   }
   const prev = el.portSelect.value;
   const bridge = manager.backend === 'bridge';
@@ -278,18 +318,20 @@ async function refreshPortList() {
   if (ports.length && keepable) el.portSelect.value = prev;
   else if (ports.length) el.portSelect.value = '0';
 
-  el.btnConnect.disabled = manager.backend === 'none';
+  setConnectButton(manager.state);
 
-  if (manager.backend === 'none') {
-    el.connHint.textContent = '当前浏览器不支持 Web Serial,可先用模拟设备体验。';
-  } else if (bridge) {
-    el.connHint.textContent = ports.length
-      ? `本地桥接已列出 ${ports.length} 个系统串口,选好后点「连接串口」。`
-      : '未发现串口设备,检查 USB 连接与驱动后点右上角刷新。';
-  } else if (ports.length) {
-    el.connHint.textContent = `发现 ${ports.length} 个已授权端口,可直接连接。`;
-  } else {
-    el.connHint.textContent = '尚未授权端口,点「连接串口」在弹出的选择框里勾选设备。';
+  if (currentTransport === 'serial') {
+    if (manager.backend === 'none') {
+      el.connHint.textContent = '当前浏览器不支持 Web Serial,可先用模拟设备体验。';
+    } else if (bridge) {
+      el.connHint.textContent = ports.length
+        ? `本地桥接已列出 ${ports.length} 个系统串口,选好后点「连接串口」。`
+        : '未发现串口设备,检查 USB 连接与驱动后点右上角刷新。';
+    } else if (ports.length) {
+      el.connHint.textContent = `发现 ${ports.length} 个已授权端口,可直接连接。`;
+    } else {
+      el.connHint.textContent = '尚未授权端口,点「连接串口」在弹出的选择框里勾选设备。';
+    }
   }
 }
 
@@ -317,6 +359,10 @@ async function toggleConnect() {
     return;
   }
   if (manager.state !== 'idle') return;
+  if (currentTransport === 'ble') {
+    await toggleBleConnect();
+    return;
+  }
 
   const cfg = readConfig();
   let port = null;
@@ -354,6 +400,237 @@ async function toggleMock() {
   } catch (err) {
     setStatus(err?.message || '模拟设备启动失败', true);
   }
+}
+
+function shortUuid(uuid) {
+  const s = String(uuid || '');
+  if (s.startsWith('0000') && s.endsWith('-0000-1000-8000-00805f9b34fb')) return s.slice(4, 8).toUpperCase();
+  if (s.length > 13) return `${s.slice(0, 8)}…`;
+  return s;
+}
+
+function currentBleAddress() {
+  const opts = el.bleDevice.selectedOptions;
+  const opt = opts && opts[0];
+  if (opt && opt.dataset && opt.dataset.address) return opt.dataset.address;
+  return config.bleAddress || '';
+}
+
+async function probeBleAvailability() {
+  const info = await SerialManager.probeBle();
+  bleAvailable = !!(info && info.ok);
+  if (!bleAvailable) {
+    el.bleHint.textContent = (info && info.error) || '蓝牙后端不可用';
+    if (currentTransport === 'ble') el.connHint.textContent = '蓝牙后端未就绪,请安装 bleak 后重启服务';
+  }
+  el.btnBleScan.disabled = bleAvailable === false || bleScanning || manager.state !== 'idle';
+  if (currentTransport === 'ble') setConnectButton(manager.state);
+  return bleAvailable;
+}
+
+function applyTransportUI(transport, persist = true) {
+  if (manager.state !== 'idle') return;
+  currentTransport = transport === 'ble' ? 'ble' : 'serial';
+  const isBle = currentTransport === 'ble';
+  for (const b of el.transportMode.querySelectorAll('button')) {
+    b.classList.toggle('active', b.dataset.transport === currentTransport);
+    b.disabled = false;
+  }
+  el.serialParams.classList.toggle('hidden', isBle);
+  el.bleParams.classList.toggle('hidden', !isBle);
+  el.bleDevice.disabled = false;
+  el.btnBleScan.disabled = bleAvailable === false || bleScanning;
+  el.dtr.disabled = true;
+  el.rts.disabled = true;
+  setConnectButton(manager.state);
+  el.flowPill.textContent = cfgLabel();
+  el.sbCfg.textContent = cfgLabel();
+  el.sbPort.textContent = isBle ? '蓝牙:未连接' : '串口:未连接';
+  if (isBle) {
+    el.connHint.textContent = bleAvailable === false
+      ? '蓝牙后端未就绪,请安装 bleak 后重启服务'
+      : '点右侧扫描按钮查找附近的 BLE 设备';
+    if (bleAvailable === null) probeBleAvailability().catch(() => {});
+  } else {
+    refreshPortList();
+  }
+  if (persist) saveForm();
+}
+
+function renderBleDevices() {
+  const prevAddr = currentBleAddress();
+  el.bleDevice.innerHTML = '';
+  if (!bleDevices.length) {
+    const opt = document.createElement('option');
+    opt.value = '';
+    opt.textContent = '未发现 BLE 设备';
+    el.bleDevice.appendChild(opt);
+    return;
+  }
+  bleDevices.forEach((d, i) => {
+    const opt = document.createElement('option');
+    opt.value = String(i);
+    opt.dataset.address = d.address || '';
+    opt.textContent = `${d.name || '未命名设备'} · ${d.address}${d.rssi != null ? ` (${d.rssi}dBm)` : ''}`;
+    opt.title = d.address || '';
+    el.bleDevice.appendChild(opt);
+  });
+  const found = bleDevices.findIndex((d) => d.address === prevAddr);
+  if (found >= 0) {
+    el.bleDevice.selectedIndex = found;
+  } else if (prevAddr) {
+    // 已保存设备不在本轮扫描结果里时保留其地址，避免仅扫描就把偏好改成列表首台
+    const opt = document.createElement('option');
+    opt.value = '-1';
+    opt.dataset.address = prevAddr;
+    opt.textContent = `已保存设备 ${prevAddr}（未在本次扫描中）`;
+    el.bleDevice.appendChild(opt);
+    el.bleDevice.value = '-1';
+  } else {
+    el.bleDevice.selectedIndex = 0;
+  }
+}
+
+async function startBleScan() {
+  if (manager.state !== 'idle' || bleScanning || currentTransport !== 'ble') return;
+  const ok = await probeBleAvailability();
+  if (!ok) {
+    setStatus('蓝牙不可用:' + (el.bleHint.textContent || '请安装 bleak'), true);
+    return;
+  }
+  bleScanning = true;
+  el.btnBleScan.disabled = true;
+  el.bleHint.textContent = '正在扫描附近的 BLE 设备(约 5 秒)…';
+  try {
+    const list = await SerialManager.scanBle(5);
+    bleDevices = Array.isArray(list) ? list : [];
+    renderBleDevices();
+    el.bleHint.textContent = bleDevices.length
+      ? `发现 ${bleDevices.length} 个设备,选择后点「连接蓝牙」。`
+      : '未发现附近 BLE 设备,请确认外设已上电并靠近后重试。';
+  } catch (err) {
+    const msg = err?.message || '蓝牙扫描失败';
+    el.bleHint.textContent = '扫描失败:' + msg;
+    setStatus('扫描失败:' + msg, true);
+  } finally {
+    bleScanning = false;
+    el.btnBleScan.disabled = bleAvailable === false || manager.state !== 'idle';
+  }
+}
+
+async function toggleBleConnect() {
+  const idx = Number(el.bleDevice.value);
+  const dev = el.bleDevice.value !== '' && idx >= 0 ? bleDevices[idx] : null;
+  if (!dev || !dev.address) {
+    setStatus('请先扫描并选择蓝牙设备', true);
+    return;
+  }
+  const useSaved = config.bleAddress === dev.address;
+  try {
+    await manager.connect({
+      transport: 'ble',
+      address: dev.address,
+      name: dev.name || '',
+      bleService: useSaved ? config.bleService : '',
+      bleRxChar: useSaved ? config.bleRxChar : '',
+      bleTxChar: useSaved ? config.bleTxChar : '',
+    });
+    saveForm();
+  } catch (err) {
+    const msg = err?.message || '蓝牙连接失败';
+    setStatus(msg, true);
+    logview.addSystem(msg);
+  }
+}
+
+function _appendCharOptions(select, chars, selectedUuid, fallbackUuid) {
+  select.innerHTML = '';
+  const noneOpt = document.createElement('option');
+  noneOpt.value = '';
+  noneOpt.textContent = '（无）';
+  select.appendChild(noneOpt);
+  for (const c of chars) {
+    const opt = document.createElement('option');
+    opt.value = c.uuid;
+    opt.title = c.uuid;
+    opt.textContent = `${shortUuid(c.uuid)} (${(c.properties || []).join('/')})`;
+    select.appendChild(opt);
+  }
+  const wanted = chars.some((c) => c.uuid === selectedUuid)
+    ? selectedUuid
+    : (chars.some((c) => c.uuid === fallbackUuid) ? fallbackUuid : '');
+  select.value = wanted;
+  select.disabled = false;
+}
+
+function _fillServiceChars(serviceUuid, keepRx, keepTx) {
+  const service = (manager.ble?.services || []).find((s) => s.uuid === serviceUuid);
+  const chars = (service && service.chars) || [];
+  const rxChars = chars.filter((c) => (c.properties || []).some((p) => p === 'notify' || p === 'indicate'));
+  const txChars = chars.filter((c) => (c.properties || []).some((p) => p === 'write' || p === 'write-without-response'));
+  _appendCharOptions(el.bleRxChar, rxChars, keepRx, rxChars[0]?.uuid);
+  _appendCharOptions(el.bleTxChar, txChars, keepTx, txChars[0]?.uuid);
+}
+
+function populateBleSelects(ble) {
+  if (!ble) return;
+  const services = Array.isArray(ble.services) ? ble.services : [];
+  el.bleService.innerHTML = '';
+  for (const s of services) {
+    const opt = document.createElement('option');
+    opt.value = s.uuid;
+    opt.title = s.uuid;
+    opt.textContent = `${shortUuid(s.uuid)} (${(s.chars || []).length} 特征)`;
+    el.bleService.appendChild(opt);
+  }
+  if (!services.length) {
+    const opt = document.createElement('option');
+    opt.value = '';
+    opt.textContent = '未发现 GATT 服务';
+    el.bleService.appendChild(opt);
+  }
+  const svcUuid = services.some((s) => s.uuid === ble.service) ? ble.service : (services[0]?.uuid || '');
+  el.bleService.value = svcUuid;
+  el.bleService.disabled = services.length === 0;
+  _fillServiceChars(svcUuid, ble.rxChar || '', ble.txChar || '');
+}
+
+function resetBleSelects() {
+  el.bleService.innerHTML = '';
+  const opt = document.createElement('option');
+  opt.value = '';
+  opt.textContent = '连接后自动加载';
+  el.bleService.appendChild(opt);
+  el.bleService.disabled = true;
+  el.bleRxChar.innerHTML = '';
+  el.bleRxChar.disabled = true;
+  el.bleTxChar.innerHTML = '';
+  el.bleTxChar.disabled = true;
+}
+
+async function applyBleSelection() {
+  if (manager.state !== 'open' || manager.transport !== 'ble' || !manager.ble) return;
+  if (!el.bleRxChar.value && !el.bleTxChar.value) {
+    setStatus('接收与发送特征至少保留一个', true);
+    populateBleSelects(manager.ble);
+    return;
+  }
+  try {
+    await manager.configureBle({ service: el.bleService.value, rxChar: el.bleRxChar.value, txChar: el.bleTxChar.value });
+    setStatus('已更新 BLE 收发特征');
+    saveForm();
+  } catch (err) {
+    if (err?.message === '已被新的切换取代') return;
+    setStatus(err.message, true);
+    logview.addSystem(err.message);
+    populateBleSelects(manager.ble);
+  }
+}
+
+function onBleServiceChange() {
+  if (manager.state !== 'open' || manager.transport !== 'ble' || !manager.ble) return;
+  _fillServiceChars(el.bleService.value, el.bleRxChar.value, el.bleTxChar.value);
+  applyBleSelection();
 }
 
 /* ---------------- 统计与速率图 ---------------- */
@@ -531,6 +808,9 @@ for (const node of [el.baud, el.dataBits, el.parity, el.stopBits, el.flow]) {
     saveForm();
   });
 }
+for (const node of [el.eol, el.repeatMs]) {
+  node.addEventListener('change', saveForm);
+}
 
 el.baud.addEventListener('blur', () => {
   const cfg = readConfig();
@@ -540,6 +820,16 @@ el.baud.addEventListener('blur', () => {
 
 el.dtr.addEventListener('change', () => manager.setSignals({ dtr: el.dtr.checked }));
 el.rts.addEventListener('change', () => manager.setSignals({ rts: el.rts.checked }));
+
+el.transportMode.addEventListener('click', (event) => {
+  const btn = event.target.closest('[data-transport]');
+  if (btn) applyTransportUI(btn.dataset.transport);
+});
+el.btnBleScan.addEventListener('click', startBleScan);
+el.bleDevice.addEventListener('change', () => saveForm());
+el.bleService.addEventListener('change', onBleServiceChange);
+el.bleRxChar.addEventListener('change', applyBleSelection);
+el.bleTxChar.addEventListener('change', applyBleSelection);
 
 el.portSelect.addEventListener('change', () => {
   if (el.portSelect.value === 'new') {
@@ -566,13 +856,13 @@ el.composerTabs.addEventListener('click', (event) => {
 /* ---------------- 外观:主题与显示大小 ---------------- */
 
 function normalizeTheme(theme) {
-  return THEMES.some((item) => item.id === theme) ? theme : 'dark';
+  return THEMES.some((item) => item.id === theme) ? theme : DEFAULT_CONFIG.theme;
 }
 
 function normalizeScale(value) {
-  if (value === null || value === undefined || value === '') return 100;
+  if (value === null || value === undefined || value === '') return DEFAULT_CONFIG.uiScale;
   const n = Number(value);
-  if (!Number.isFinite(n)) return 100;
+  if (!Number.isFinite(n)) return DEFAULT_CONFIG.uiScale;
   const clamped = Math.min(SCALE_MAX, Math.max(SCALE_MIN, n));
   return Math.round(clamped / SCALE_STEP) * SCALE_STEP;
 }
@@ -676,34 +966,158 @@ el.helpModal.addEventListener('click', (event) => {
 
 /* ---------------- 持久化 ---------------- */
 
-function saveForm() {
+function asConfig(value) {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+}
+
+function readLocalConfig() {
   try {
-    localStorage.setItem(CFG_KEY, JSON.stringify({
-      baud: el.baud.value,
-      dataBits: el.dataBits.value,
-      parity: el.parity.value,
-      stopBits: el.stopBits.value,
-      flow: el.flow.value,
-      eol: el.eol.value,
-      repeatMs: el.repeatMs.value,
-      theme: currentTheme,
-      uiScale: currentScale,
-      showTs: el.btnTs.classList.contains('active'),
-      viewMode: logview.mode,
-    }));
+    const raw = localStorage.getItem(CFG_KEY);
+    if (!raw) return null;
+    const saved = asConfig(JSON.parse(raw));
+    return Object.keys(saved).length ? saved : null;
   } catch {
-    /* 存储不可用时忽略 */
+    return null;
   }
 }
 
-function restoreForm() {
-  let saved = {};
+function hasPendingLocalConfig() {
   try {
-    saved = JSON.parse(localStorage.getItem(CFG_KEY) || '{}') || {};
+    return localStorage.getItem(CFG_PENDING_KEY) === '1';
   } catch {
-    saved = {};
+    return false;
   }
-  Object.assign(config, saved);
+}
+
+function snapshotConfig() {
+  return {
+    baud: el.baud.value,
+    dataBits: el.dataBits.value,
+    parity: el.parity.value,
+    stopBits: el.stopBits.value,
+    flow: el.flow.value,
+    eol: el.eol.value,
+    repeatMs: el.repeatMs.value,
+    theme: currentTheme,
+    uiScale: currentScale,
+    showTs: el.btnTs.classList.contains('active'),
+    viewMode: logview.mode,
+    transport: currentTransport,
+    bleAddress: currentBleAddress(),
+    bleService: el.bleService.value || config.bleService || '',
+    bleRxChar: el.bleRxChar.value || config.bleRxChar || '',
+    bleTxChar: el.bleTxChar.value || config.bleTxChar || '',
+  };
+}
+
+function writeLocalConfig(data) {
+  try {
+    localStorage.setItem(CFG_KEY, JSON.stringify(data));
+  } catch {
+    /* 存储不可用时忽略，服务端配置文件仍可保存 */
+  }
+}
+
+function writeLocalPending(pending) {
+  localPending = pending;
+  try {
+    if (pending) localStorage.setItem(CFG_PENDING_KEY, '1');
+    else localStorage.removeItem(CFG_PENDING_KEY);
+  } catch {
+    /* 存储不可用时仅保留内存中的待同步标记 */
+  }
+}
+
+async function requestConfig(options, timeout = CONFIG_FETCH_TIMEOUT) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeout);
+  try {
+    return await fetch('/api/config', { ...options, cache: 'no-store', signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function sendServerConfig(data, keepalive = false) {
+  try {
+    const res = await requestConfig({
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+      keepalive,
+    });
+    if (res.ok) return 'ok';
+    return res.status === 408 || res.status === 429 || res.status >= 500 ? 'retry' : 'rejected';
+  } catch {
+    return 'retry';
+  }
+}
+
+function scheduleConfigFlush(delay) {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    saveTimer = 0;
+    flushConfigToServer();
+  }, delay);
+}
+
+async function flushConfigToServer(keepalive = false) {
+  if (!configReady || configInFlight || !localPending) return;
+  configInFlight = true;
+  const sentRev = localRev;
+  const result = await sendServerConfig(snapshotConfig(), keepalive);
+  configInFlight = false;
+  if (result === 'ok') {
+    configRetries = 0;
+    if (sentRev === localRev) writeLocalPending(false);
+    else scheduleConfigFlush(0);
+    return;
+  }
+  if (result === 'rejected') return; // 静态托管或接口拒绝：保留本地待同步副本，不在本次会话空转
+  configRetries += 1;
+  // 网络抖动/服务端暂时失败时指数退避，最多 8 秒一次，成功后清除待同步标记
+  scheduleConfigFlush(Math.min(1000 * 2 ** Math.min(configRetries - 1, 3), 8000));
+}
+
+function saveForm() {
+  localRev += 1;
+  configRetries = 0;
+  const snap = snapshotConfig();
+  Object.assign(config, snap);
+  writeLocalConfig(snap);
+  writeLocalPending(true);
+  if (!configReady) return;
+  // 拖动滑块会连续触发 input，延迟合并后只落盘最终值
+  scheduleConfigFlush(CONFIG_SAVE_DELAY);
+}
+
+// config.json 可手工编辑并跨浏览器保留；写入未经服务端确认前以本地待同步副本为准，避免失败后被旧文件覆盖。
+async function loadServerConfig() {
+  let serverConfig = null;
+  try {
+    const res = await requestConfig({ method: 'GET' });
+    if (res.ok) serverConfig = asConfig(await res.json());
+  } catch {
+    serverConfig = null;
+  }
+  configReady = true;
+  if (localPending) {
+    scheduleConfigFlush(0);
+    return;
+  }
+  if (serverConfig === null) return;
+  if (Object.keys(serverConfig).length === 0) return;
+  applySavedConfig(serverConfig);
+  writeLocalConfig(snapshotConfig());
+  writeLocalPending(false);
+}
+
+function applySavedConfig(saved) {
+  Object.assign(config, DEFAULT_CONFIG, asConfig(saved));
+  config.transport = config.transport === 'ble' ? 'ble' : 'serial';
+  for (const key of ['bleAddress', 'bleService', 'bleRxChar', 'bleTxChar']) {
+    config[key] = typeof config[key] === 'string' ? config[key] : '';
+  }
 
   el.baud.value = config.baud || '115200';
   el.dataBits.value = String(config.dataBits) === '7' ? '7' : '8';
@@ -711,13 +1125,16 @@ function restoreForm() {
   el.stopBits.value = String(config.stopBits) === '2' ? '2' : '1';
   el.flow.value = config.flow === 'hardware' ? 'hardware' : 'none';
   el.repeatMs.value = config.repeatMs || '1000';
+  applyTransportUI(config.transport, false);
+  // 服务端配置可能在模拟设备已连接后才返回，顶部/底部的参数摘要需要同步刷新
+  el.flowPill.textContent = cfgLabel();
+  el.sbCfg.textContent = cfgLabel();
 
   if (config.eol !== undefined) el.eol.value = config.eol;
   if (!el.eol.value && config.eol !== '') el.eol.value = '\r\n';
 
-  const savedTheme = THEMES.some((item) => item.id === config.theme) ? config.theme : null;
-  const theme = savedTheme || (window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
-  // 恢复阶段不写回,避免用尚未还原完成的表单值覆盖已保存配置
+  const theme = THEMES.some((item) => item.id === config.theme) ? config.theme : DEFAULT_CONFIG.theme;
+  // 恢复阶段不写回，避免用尚未还原完成的表单值覆盖已保存配置
   applyTheme(theme, false);
   applyScale(config.uiScale, false);
 
@@ -729,6 +1146,23 @@ function restoreForm() {
   logview.setMode(mode);
   for (const b of el.viewMode.querySelectorAll('[data-mode]')) b.classList.toggle('active', b.dataset.mode === mode);
 }
+
+function restoreForm() {
+  const saved = readLocalConfig();
+  const pending = !!saved && hasPendingLocalConfig();
+  if (!pending && hasPendingLocalConfig()) writeLocalPending(false);
+  else localPending = pending;
+  applySavedConfig(saved || {});
+}
+
+window.addEventListener('pagehide', () => {
+  if (saveTimer) {
+    clearTimeout(saveTimer);
+    saveTimer = 0;
+  }
+  // 未确认的修改留在 localStorage 待下次启动对账；当前没有在途请求时顺手用 keepalive 立即带出
+  if (configReady && localPending && !configInFlight) flushConfigToServer(true);
+});
 
 /* ---------------- 快捷键 ---------------- */
 
@@ -756,6 +1190,7 @@ el.sbUa.textContent = ua ? `${ua[1]} ${ua[2]}` : 'Chromium';
 
 renderThemeOptions();
 restoreForm();
+loadServerConfig();
 setConnectButton('idle');
 // 后端要探测过才知道能不能连:本地桥接可用时,没有 navigator.serial 也不算不可用
 refreshPortList().then(() => {
